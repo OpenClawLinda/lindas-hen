@@ -152,4 +152,14 @@ inline bool Parse(const char *text, Time *out = nullptr,
   return true;
 }
 
+/* Whether `time` reads as hour24:minute (0-23, 0-59) on a 12- or 24-hour
+   clock, a minute either way allowed (the minute can turn between the label
+   being set and this check). A track's "3:45" is not the clock at 21:07. */
+inline bool ShowsTimeOfDay(const Time &time, int hour24, int minute) {
+  const int shown = time.hour % 12 * 60 + time.minute;
+  const int now = hour24 % 12 * 60 + minute;
+  const int diff = (shown - now + 720) % 720;
+  return diff <= 1 || diff == 719;
+}
+
 } // namespace ClockText

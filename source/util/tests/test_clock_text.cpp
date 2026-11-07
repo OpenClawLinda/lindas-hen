@@ -179,6 +179,27 @@ int test_clock_label_takes_seconds() {
   return 0;
 }
 
+/* A label with no test id is the clock only while it shows the time it is
+   now: the media player's "3:45" and "0:23" are not the clock at 21:07. */
+int test_time_of_day() {
+  ClockText::Time time;
+  TEST_ASSERT_TRUE(ClockText::Parse("21:07", &time));
+  TEST_ASSERT_TRUE(ClockText::ShowsTimeOfDay(time, 21, 7));
+  TEST_ASSERT_TRUE(ClockText::ShowsTimeOfDay(time, 21, 8));
+  TEST_ASSERT_TRUE(ClockText::ShowsTimeOfDay(time, 21, 6));
+  TEST_ASSERT_TRUE(!ClockText::ShowsTimeOfDay(time, 21, 9));
+  TEST_ASSERT_TRUE(ClockText::Parse("9:07 PM", &time));
+  TEST_ASSERT_TRUE(ClockText::ShowsTimeOfDay(time, 21, 7));
+  TEST_ASSERT_TRUE(ClockText::Parse("12:00 AM", &time));
+  TEST_ASSERT_TRUE(ClockText::ShowsTimeOfDay(time, 0, 0));
+  TEST_ASSERT_TRUE(ClockText::ShowsTimeOfDay(time, 23, 59));
+  TEST_ASSERT_TRUE(ClockText::Parse("3:45", &time));
+  TEST_ASSERT_TRUE(!ClockText::ShowsTimeOfDay(time, 21, 7));
+  TEST_ASSERT_TRUE(ClockText::Parse("0:23", &time));
+  TEST_ASSERT_TRUE(!ClockText::ShowsTimeOfDay(time, 21, 7));
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_clock_text_suite(void) {
@@ -196,5 +217,6 @@ extern "C" int test_clock_text_suite(void) {
                              test_dot_takes_only_finnish_forms);
   failures += onion_test_run("clock_text.clock_label_seconds",
                              test_clock_label_takes_seconds);
+  failures += onion_test_run("clock_text.time_of_day", test_time_of_day);
   return failures;
 }
