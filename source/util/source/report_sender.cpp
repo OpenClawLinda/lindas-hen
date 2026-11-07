@@ -421,7 +421,7 @@ std::string diag_summary() {
 const char *report_send_x5guard_diag() {
   onion::Settings settings{};
   (void)onion::settings_load(&settings);
-  if (!kReportUrl[0] || !settings.reports_send)
+  if (!kReportUrl[0] || !settings.x5guard_diag_send)
     return "off";
   if (g_diag_sends >= kMaxDiagSendsPerSession)
     return "limit";

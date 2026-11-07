@@ -262,12 +262,13 @@ also written to `/data/AniketosHEN/x5guard.log`.
 
 **Diagnostics** (**Toolbox → x5Guard™ → Diagnostics**) shows how many system
 parts AniketosHEN looked for and which ones it could not find on your
-firmware. With **Send error reports** on (Toolbox → Advanced Debug), the
-report goes to the maintainers on its own, like the error reports, whenever
-something new is missing: the list of what is missing, with your firmware and
-console model, scrubbed of IDs. **Send report** on the page sends it at once.
-With error reports off, nothing is sent. The report is kept in
-`/data/AniketosHEN/x5guard_diag.json`.
+firmware. **Send reports automatically** (on by default, on the same page)
+sends the report to the AniketosHEN team on its own whenever something new is
+missing, so it can be fixed: the list of what is missing, with your firmware
+and console model, with console IDs, IP addresses and user names removed. The
+same problems are sent once, not at every start. Turn it off on that page and
+nothing is sent; **Send report** sends it at once. It does not depend on
+**Send error reports**. The report is kept in `/data/AniketosHEN/x5guard_diag.json`.
 
 [nanoDNS](https://github.com/drakmor/nanoDNS) (in the Payload Manager
 catalog) already keeps the console off PSN's servers; x5Guard™ is about the

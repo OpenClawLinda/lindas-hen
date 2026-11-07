@@ -133,8 +133,9 @@ void *ReportWorker(void *) {
   return nullptr;
 }
 
-/* The report sent through util's report pipeline (scrubbed, opt-in: only
-   with [reports] send on and a relay in this build). Frame thread. */
+/* The report sent through util's report pipeline (scrubbed; with
+   x5guard_diag_send on, the default, and a relay in this build). Frame
+   thread. */
 void SendQueued() {
   if (!s_send_due.exchange(false))
     return;
@@ -143,7 +144,7 @@ void SendQueued() {
 #else
   const bool relay = false;
 #endif
-  if (!relay || !g_settings.reports_send)
+  if (!relay || !g_settings.x5guard_diag_send)
     return;
   std::string signature;
   {

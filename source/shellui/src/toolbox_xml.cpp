@@ -958,6 +958,9 @@ void append_toolbox_x5guard_diag_group(ps5ui::Group& g) {
       .label("id_x5guard_diag_path",
              row("x5guard.diag.report_path",
                  ONION_DIST_DATA_ROOT "/x5guard_diag.json"))
+      .toggle("id_x5guard_diag_auto", toolbox_i18n::tr("x5guard.diag.auto"),
+              toolbox_on("id_x5guard_diag_auto"),
+              toolbox_i18n::tr("x5guard.diag.auto.sub"))
       .button("id_x5guard_diag_write", toolbox_i18n::tr("x5guard.diag.write"),
               toolbox_i18n::tr("x5guard.diag.write.sub"), std::nullopt,
               kIconDebug)

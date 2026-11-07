@@ -86,6 +86,14 @@ static OnPressResult id_x5guard_psn_blocker(OnPressContext &ctx) {
   return OnPressResult::Handled;
 }
 
+static OnPressResult id_x5guard_diag_auto(OnPressContext &ctx) {
+  const bool enabled = value_as_int(ctx);
+  if (enabled == g_settings.x5guard_diag_send)
+    return OnPressResult::EarlyReturn;
+  g_settings.x5guard_diag_send = enabled;
+  return OnPressResult::Handled;
+}
+
 static OnPressResult id_x5guard_alerts(OnPressContext &ctx) {
   const bool enabled = value_as_int(ctx);
   if (enabled == g_settings.x5guard_alerts)
@@ -116,11 +124,8 @@ static OnPressResult id_x5guard_diag_send(OnPressContext &ctx) {
                                       kDiagReportPath).c_str());
     return OnPressResult::Consumed;
   }
-  if (!g_settings.reports_send) {
-    /* The toggle's title is not in the catalog yet (English everywhere). */
-    notify("%s", toolbox_i18n::format("x5guard.diag.send_off_fmt",
-                                      toolbox_i18n::tr("group.debug"),
-                                      "Send error reports").c_str());
+  if (!g_settings.x5guard_diag_send) {
+    notify("%s", toolbox_i18n::tr("x5guard.diag.send_off"));
     return OnPressResult::Consumed;
   }
   if (X5Guard::Diag::WriteReport().empty())
@@ -138,9 +143,7 @@ static OnPressResult id_x5guard_diag_send(OnPressContext &ctx) {
   if (key)
     notify("%s", toolbox_i18n::tr(key));
   else /* "off": config.ini changed under the Toolbox */
-    notify("%s", toolbox_i18n::format("x5guard.diag.send_off_fmt",
-                                      toolbox_i18n::tr("group.debug"),
-                                      "Send error reports").c_str());
+    notify("%s", toolbox_i18n::tr("x5guard.diag.send_off"));
   return OnPressResult::Consumed;
 }
 
@@ -303,6 +306,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_debug_plugins", id_debug_plugins},
     {"id_x5guard_psn_blocker", id_x5guard_psn_blocker},
     {"id_x5guard_alerts", id_x5guard_alerts},
+    {"id_x5guard_diag_auto", id_x5guard_diag_auto},
     {"id_x5guard_diag_write", id_x5guard_diag_write},
     {"id_x5guard_diag_send", id_x5guard_diag_send},
     {"id_custom_game_opts", id_custom_game_opts},
