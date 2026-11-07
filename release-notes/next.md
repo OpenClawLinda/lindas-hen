@@ -5,3 +5,4 @@
 
 ## Fixed
 - System keyboard: the number pad (IP address, DNS and PIN fields) shows its digits again, instead of console glyphs, when the last keyboard was closed on a glyph page.
+- Console sound on the controller speaker now works on firmware 13.42 and newer too (it stayed silent there).
