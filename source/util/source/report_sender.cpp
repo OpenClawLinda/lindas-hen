@@ -362,6 +362,62 @@ void report_sender_start() {
     LOG_ERROR("report sender thread could not start");
 }
 
+/* The report's lead lines from x5guard_diag.json: "firmware: 13.42" (the
+   relay's card reads it), then what is missing, by component. The JSON is
+   ours (diag_table.hpp), so plain scanning is enough. */
+std::string json_text(const std::string &json, const char *key) {
+  const std::string tag = std::string("\"") + key + "\":\"";
+  const size_t at = json.find(tag);
+  if (at == std::string::npos)
+    return {};
+  const size_t start = at + tag.size();
+  const size_t end = json.find('"', start);
+  return end == std::string::npos ? std::string()
+                                  : json.substr(start, std::min<size_t>(end - start, 48));
+}
+long json_number(const std::string &json, const char *key, size_t from = 0) {
+  const std::string tag = std::string("\"") + key + "\":";
+  const size_t at = json.find(tag, from);
+  return at == std::string::npos ? -1
+                                 : std::strtol(json.c_str() + at + tag.size(), nullptr, 10);
+}
+std::string diag_summary() {
+  std::string json;
+  if (FILE *file = std::fopen(kDiagReportPath, "r")) {
+    char buffer[4096];
+    size_t got;
+    while (json.size() < (64u << 10) &&
+           (got = std::fread(buffer, 1, sizeof(buffer), file)) > 0)
+      json.append(buffer, got);
+    std::fclose(file);
+  }
+  const std::string firmware = json_text(json, "firmware");
+  const std::string model = json_text(json, "model");
+  const long misses = json_number(json, "misses");
+  /* components with a miss or a feature off: {"name":"X","hits":H,"misses":M,"features_off":[...] */
+  std::string components;
+  for (size_t at = json.find("{\"name\":\""); at != std::string::npos;
+       at = json.find("{\"name\":\"", at + 1)) {
+    const std::string name = json_text(json.substr(at, 128), "name");
+    const long missed = json_number(json, "misses", at);
+    const size_t off = json.find("\"features_off\":[", at);
+    const bool turned_off = off != std::string::npos && json[off + 16] != ']';
+    if ((missed > 0 || turned_off) && components.size() < 200)
+      components += (components.empty() ? "" : ", ") + name;
+  }
+  std::string out;
+  if (!firmware.empty())
+    out += "firmware: " + firmware + "\n";
+  out += "x5Guard diagnostics: " +
+         (misses >= 0 ? std::to_string(misses) : std::string("?")) +
+         " lookups missing";
+  if (!components.empty())
+    out += " in " + components;
+  if (!model.empty())
+    out += " (" + model + ")";
+  return out + ".\n";
+}
+
 const char *report_send_x5guard_diag() {
   onion::Settings settings{};
   (void)onion::settings_load(&settings);
@@ -372,8 +428,7 @@ const char *report_send_x5guard_diag() {
   if (g_diag_busy.exchange(true))
     return "busy";
   std::vector<char> body(ONION_REPORT_MAX_BYTES, '\0');
-  std::snprintf(body.data(), body.size(),
-                "x5Guard diagnostics, sent from the Toolbox.\n");
+  std::snprintf(body.data(), body.size(), "%s", diag_summary().c_str());
   append_head(body, "x5guard_diag.json", kDiagReportPath, kDiagJsonBytes);
   onion_report_append_tail(body.data(), body.size(), "x5guard_diag.log",
                            kDiagLogPath, kDiagLogBytes);
