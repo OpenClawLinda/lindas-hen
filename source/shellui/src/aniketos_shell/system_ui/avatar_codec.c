@@ -26,7 +26,11 @@
 enum {
   AVATAR_CODEC_MAX_INPUT = 8 * 1024 * 1024,
   AVATAR_CODEC_MAX_FRAMES = 120,
-  AVATAR_CODEC_MAX_BYTES = 110 * 1024,
+  /* The fitted file. The system plays it by its frames and size (256x256 and
+     at most 120 frames are inside its limits), not by its bytes: a real
+     clip of 60 frames is 0.4 to 0.8 MB at 256 and still 0.15 to 0.3 MB at
+     128, so a lower cap turned down nearly every GIF. */
+  AVATAR_CODEC_MAX_BYTES = 2 * 1024 * 1024,
   AVATAR_CODEC_MAX_DIMENSION = 4096,
   AVATAR_CODEC_MAX_PIXELS = 16 * 1024 * 1024,
   AVATAR_CODEC_KEPT_SIDE = 256, /* the largest size encoded */

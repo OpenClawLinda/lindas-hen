@@ -1537,6 +1537,7 @@
     "notify.vsh.account_avatar.not_picture": "AniketosHEN: %s is not a GIF, WebP, PNG or JPG picture",
     "notify.vsh.account_avatar.too_large": "AniketosHEN: %s is %dx%d and may not play. Animated avatars work up to 300x300, best at 256x256",
     "notify.vsh.account_avatar.too_many_frames": "AniketosHEN: %s has %d frames and may not play. Animated avatars work up to 150 frames",
+    "notify.vsh.account_avatar.shown_still": "AniketosHEN: %s is too big to play, so it is shown still. Use a GIF up to 1920x1080 and 8 MB",
     "notify.vsh.account_avatar.load_failed": "AniketosHEN: %s could not be shown, so your own picture stays. Use up to 300x300 and 150 frames",
     "notify.vsh.account_avatar.unsupported": "AniketosHEN: %zu files skipped. Only GIF, WebP, PNG and JPG work",
     "notify.vsh.game_icons.load_failed": "AniketosHEN: %s could not be shown, so the game's own icon stays. Use up to 300x300 and 150 frames",

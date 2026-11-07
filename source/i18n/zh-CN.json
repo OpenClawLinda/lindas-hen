@@ -1537,6 +1537,7 @@
     "notify.vsh.account_avatar.not_picture": "AniketosHEN：%s 不是 GIF、WebP、PNG 或 JPG 图片",
     "notify.vsh.account_avatar.too_large": "AniketosHEN：%s 为 %dx%d，可能无法播放。动画头像最大支持 300x300，建议 256x256",
     "notify.vsh.account_avatar.too_many_frames": "AniketosHEN：%s 有 %d 帧，可能无法播放。动画头像最多支持 150 帧",
+    "notify.vsh.account_avatar.shown_still": "AniketosHEN：%s 太大，无法播放，将以静态图片显示。请使用不超过 1920x1080 和 8 MB 的 GIF",
     "notify.vsh.account_avatar.load_failed": "AniketosHEN：无法显示 %s，将保留你的原头像。请使用不超过 300x300 和 150 帧的文件",
     "notify.vsh.account_avatar.unsupported": "AniketosHEN：已跳过 %zu 个文件。仅支持 GIF、WebP、PNG 和 JPG",
     "notify.vsh.game_icons.load_failed": "AniketosHEN：无法显示 %s，保留游戏自身的图标。请使用不超过 300x300、150 帧的图片",

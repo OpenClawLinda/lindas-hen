@@ -1537,6 +1537,7 @@
     "notify.vsh.account_avatar.not_picture": "AniketosHEN: %s ไม่ใช่ภาพ GIF, WebP, PNG หรือ JPG",
     "notify.vsh.account_avatar.too_large": "AniketosHEN: %s มีขนาด %dx%d และอาจเล่นไม่ได้ อวตารเคลื่อนไหวใช้ได้ถึง 300x300 แนะนำ 256x256",
     "notify.vsh.account_avatar.too_many_frames": "AniketosHEN: %s มี %d เฟรมและอาจเล่นไม่ได้ อวตารเคลื่อนไหวใช้ได้ถึง 150 เฟรม",
+    "notify.vsh.account_avatar.shown_still": "AniketosHEN: %s ใหญ่เกินกว่าจะเล่นได้ จึงแสดงเป็นภาพนิ่ง ใช้ GIF ขนาดไม่เกิน 1920x1080 และ 8 MB",
     "notify.vsh.account_avatar.load_failed": "AniketosHEN: แสดง %s ไม่ได้ จึงคงภาพเดิมไว้ ใช้ขนาดไม่เกิน 300x300 และ 150 เฟรม",
     "notify.vsh.account_avatar.unsupported": "AniketosHEN: ข้ามไฟล์ %zu ไฟล์ ใช้ได้เฉพาะ GIF, WebP, PNG และ JPG",
     "notify.vsh.game_icons.load_failed": "AniketosHEN: แสดง %s ไม่ได้ จึงใช้ไอคอนของเกมต่อไป ใช้ขนาดไม่เกิน 300x300 และ 150 เฟรม",

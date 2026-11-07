@@ -1537,6 +1537,7 @@
     "notify.vsh.account_avatar.not_picture": "AniketosHEN: %s은(는) GIF, WebP, PNG, JPG 이미지가 아닙니다",
     "notify.vsh.account_avatar.too_large": "AniketosHEN: %s은(는) %dx%d 크기라 재생되지 않을 수 있습니다. 애니메이션 아바타는 300x300까지 가능하며 256x256을 권장합니다",
     "notify.vsh.account_avatar.too_many_frames": "AniketosHEN: %s은(는) %d프레임이라 재생되지 않을 수 있습니다. 애니메이션 아바타는 150프레임까지 가능합니다",
+    "notify.vsh.account_avatar.shown_still": "AniketosHEN: %s은(는) 너무 커서 재생할 수 없어 정지 이미지로 표시합니다. 1920x1080, 8 MB 이하의 GIF를 사용하세요",
     "notify.vsh.account_avatar.load_failed": "AniketosHEN: %s을(를) 표시할 수 없어 기존 이미지를 유지합니다. 300x300, 150프레임 이하를 사용하세요",
     "notify.vsh.account_avatar.unsupported": "AniketosHEN: 파일 %zu개를 건너뛰었습니다. GIF, WebP, PNG, JPG만 사용할 수 있습니다",
     "notify.vsh.game_icons.load_failed": "AniketosHEN: %s을(를) 표시할 수 없어 게임 아이콘이 유지됩니다. 최대 300x300, 150프레임을 사용하세요",

@@ -44,8 +44,10 @@ constexpr std::initializer_list<const char *> kAnimated = {".gif", ".webp"};
 constexpr std::initializer_list<const char *> kFitted = {".gif"};
 
 constexpr size_t kMaxBoxes = 32;
-/* Enough of a file to count the frames of any picture that can play. */
-constexpr size_t kMaxInspected = 16 * 1024 * 1024;
+/* Enough of a file to count the frames of any picture that can play, and
+   the most avatar_codec reads to fit one. Read on the UI thread, once per
+   file. */
+constexpr size_t kMaxInspected = 8 * 1024 * 1024;
 constexpr size_t kMaxLogged = 128;
 constexpr int kVerifyFrames = 30;
 
@@ -102,6 +104,16 @@ time_t s_fit_failed_mtime = 0;
 std::atomic<bool> s_fit_running{false};
 std::atomic<bool> s_fit_done{false};
 std::atomic<bool> s_fit_ok{false};
+
+/* The chosen file as last read: what it is, and whether all of it was. */
+struct Inspected {
+  std::string path;
+  off_t size = -1;
+  time_t mtime = 0;
+  bool whole = false;
+  AvatarImage::Info info;
+};
+Inspected s_file;
 
 std::string lower(std::string text) {
   std::transform(text.begin(), text.end(), text.begin(),
@@ -229,44 +241,66 @@ std::string chosen_path() {
   return path;
 }
 
-/* Tells the user at once why the chosen picture will not show. A GIF over the
-   limits is fitted instead (avatar_codec), so only other formats, and a GIF too
-   big to decode for fitting, are warned about those. */
+const Inspected &inspect(const std::string &path) {
+  struct stat info {};
+  if (stat(path.c_str(), &info) != 0)
+    info.st_size = -1;
+  if (path == s_file.path && info.st_size == s_file.size &&
+      info.st_mtime == s_file.mtime)
+    return s_file;
+  s_file = {};
+  s_file.path = path;
+  s_file.size = info.st_size;
+  s_file.mtime = info.st_mtime;
+  std::string bytes;
+  if (info.st_size > 0 &&
+      AniketosUI::ReadSmallFile(
+          path, std::min(static_cast<size_t>(info.st_size), kMaxInspected),
+          bytes)) {
+    s_file.whole = bytes.size() == static_cast<size_t>(info.st_size);
+    s_file.info = AvatarImage::Inspect(
+        reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+  }
+  LOG_INFO("[AVATAR] '%s' format=%d %dx%d frames=%d bytes=%lld",
+           AniketosUI::FileName(path).c_str(),
+           static_cast<int>(s_file.info.format), s_file.info.width,
+           s_file.info.height, s_file.info.frames,
+           static_cast<long long>(s_file.size));
+  return s_file;
+}
+
+bool loads_as_is(const Inspected &file) {
+  return AvatarImage::LoadsAsIs(file.info, file.whole);
+}
+
+/* A GIF the system would not play, or would decode too much of, is fitted
+   to 256x256 (avatar_codec) and that copy is shown instead. */
+bool needs_fit(const Inspected &file) {
+  return has_extension(file.path, kFitted) &&
+         file.info.format == AvatarImage::Format::Gif &&
+         (avatar_codec_should_fit(file.path.c_str()) || !loads_as_is(file));
+}
+
+/* Tells the user at once why the chosen picture will not play. A GIF is
+   fitted instead; consume_fit tells when that fails. */
 void report_chosen() {
   const std::string path = chosen_path();
   if (path.empty())
     return;
-  struct stat file_info {};
-  std::string bytes;
-  if (stat(path.c_str(), &file_info) != 0 ||
-      !AniketosUI::ReadSmallFile(
-          path, std::min(static_cast<size_t>(file_info.st_size), kMaxInspected),
-          bytes))
-    return;
-  const AvatarImage::Info info = AvatarImage::Inspect(
-      reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+  const Inspected &file = inspect(path);
+  const AvatarImage::Info &info = file.info;
   const std::string name = AniketosUI::FileName(path);
-  LOG_INFO("[AVATAR] '%s' format=%d %dx%d frames=%d", name.c_str(),
-           static_cast<int>(info.format), info.width, info.height, info.frames);
   const AvatarImage::Problem problem = AvatarImage::Check(info);
-  if (problem != AvatarImage::Problem::NotPicture &&
-      has_extension(path, kFitted) && AvatarImage::DecodeFits(info))
-    return;
-  switch (problem) {
-  case AvatarImage::Problem::NotPicture:
+  if (problem == AvatarImage::Problem::NotPicture)
     notify("notify.vsh.account_avatar.not_picture", name.c_str());
-    break;
-  case AvatarImage::Problem::TooLarge:
-    notify("notify.vsh.account_avatar.too_large", name.c_str(), info.width,
-           info.height);
-    break;
-  case AvatarImage::Problem::TooManyFrames:
+  else if (needs_fit(file) || loads_as_is(file))
+    return;
+  else if (problem == AvatarImage::Problem::TooManyFrames)
     notify("notify.vsh.account_avatar.too_many_frames", name.c_str(),
            info.frames);
-    break;
-  case AvatarImage::Problem::None:
-    break;
-  }
+  else
+    notify("notify.vsh.account_avatar.too_large", name.c_str(), info.width,
+           info.height);
 }
 
 std::string cache_path_for(const std::string &source) {
@@ -329,7 +363,7 @@ void request_fit(const std::string &source, const std::string &cache) {
 
 std::string effective_path() {
   const std::string source = chosen_path();
-  if (source.empty() || !avatar_codec_should_fit(source.c_str()))
+  if (source.empty() || !needs_fit(inspect(source)))
     return source;
   (void)mkdir_tree(kCacheDirectory);
   const std::string cache = cache_path_for(source);
@@ -339,10 +373,15 @@ std::string effective_path() {
   return source;
 }
 
-/* A GIF being fitted is shown still meanwhile: the system decodes an animated
-   picture whole, and this one is past what it is meant to take. */
+/* `path` from effective_path(). The fitted copy plays; the chosen file only
+   within the system's limits and not while it is being fitted (the system
+   decodes an animated picture whole), else it is shown still. */
 bool plays(const std::string &path) {
-  return has_extension(path, kAnimated) &&
+  if (!has_extension(path, kAnimated))
+    return false;
+  if (path != s_file.path)
+    return true;
+  return loads_as_is(s_file) &&
          !(s_fit_running.load() && path == s_fit_desired_source);
 }
 
@@ -357,12 +396,22 @@ void consume_fit() {
       start_fit();
     return;
   }
-  if (!ok) {
-    s_fit_failed_generation = s_fit_generation;
-    s_fit_failed_mtime = modified_at(s_fit_job.source);
-  } else if (avatar_codec_cache_valid(s_fit_job.source.c_str(),
-                                    s_fit_job.cache.c_str()))
+  if (ok) {
+    if (avatar_codec_cache_valid(s_fit_job.source.c_str(),
+                                 s_fit_job.cache.c_str()))
+      Refresh();
+    return;
+  }
+  s_fit_failed_generation = s_fit_generation;
+  s_fit_failed_mtime = modified_at(s_fit_job.source);
+  if (s_fit_job.source != chosen_path())
+    return;
+  /* shown still while fitting: plays now if the system can take it as is */
+  if (loads_as_is(inspect(s_fit_job.source)))
     Refresh();
+  else
+    notify("notify.vsh.account_avatar.shown_still",
+           AniketosUI::FileName(s_fit_job.source).c_str());
 }
 
 void free_box(TrackedBox &entry) {

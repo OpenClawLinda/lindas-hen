@@ -14,10 +14,11 @@ namespace AvatarImage {
    them it refuses the file and the image box shows its error picture. */
 constexpr long kMaxPixels = 90000; /* 300x300 */
 constexpr int kMaxFrames = 150;
-/* The most avatar_codec may decode inside ShellUI: one frame at a time, but
-   stb holds 9 bytes a pixel of the canvas, and every frame costs time. */
+/* The most avatar_codec may decode inside ShellUI: one frame at a time, so
+   memory is the canvas (stb holds 9 bytes a pixel of it), and the time is
+   every pixel of every frame (150 frames of 1080p). */
 constexpr long kMaxCanvasPixels = 1920 * 1080;
-constexpr uint64_t kMaxDecodedBytes = 256 * 1024 * 1024;
+constexpr uint64_t kMaxDecodedPixels = 150ull * 1920 * 1080;
 
 enum class Format { Unknown, Gif, WebP, Png, Jpeg };
 enum class Problem { None, NotPicture, TooLarge, TooManyFrames };
@@ -129,10 +130,18 @@ inline Problem Check(const Info &info) {
   return info.frames > kMaxFrames ? Problem::TooManyFrames : Problem::None;
 }
 
+/* Whether the system may load the file as it is (`whole`: all of it was
+   read, so the frames are all counted). An animated one only within its
+   limits: it decodes every frame at once, and past them ShellUI froze and
+   crashed. */
+inline bool LoadsAsIs(const Info &info, bool whole) {
+  return Check(info) == Problem::None && (whole || info.frames < 2);
+}
+
 inline bool DecodeFits(const Info &info) {
   return static_cast<long>(info.width) * info.height <= kMaxCanvasPixels &&
-         static_cast<uint64_t>(info.width) * info.height * 4 * info.frames <=
-             kMaxDecodedBytes;
+         static_cast<uint64_t>(info.width) * info.height * info.frames <=
+             kMaxDecodedPixels;
 }
 
 } // namespace AvatarImage

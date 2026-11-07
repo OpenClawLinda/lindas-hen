@@ -1537,6 +1537,7 @@
     "notify.vsh.account_avatar.not_picture": "AniketosHEN: %s не является изображением GIF, WebP, PNG или JPG",
     "notify.vsh.account_avatar.too_large": "AniketosHEN: %s имеет размер %dx%d и может не воспроизводиться. Анимированные аватары работают до 300x300, лучше 256x256",
     "notify.vsh.account_avatar.too_many_frames": "AniketosHEN: в %s %d кадров, файл может не воспроизводиться. Анимированные аватары работают до 150 кадров",
+    "notify.vsh.account_avatar.shown_still": "AniketosHEN: %s слишком большой для воспроизведения, поэтому показан неподвижным. Используйте GIF до 1920x1080 и 8 МБ",
     "notify.vsh.account_avatar.load_failed": "AniketosHEN: не удалось показать %s, остаётся ваше изображение. Используйте до 300x300 и 150 кадров",
     "notify.vsh.account_avatar.unsupported": "AniketosHEN: пропущено файлов: %zu. Работают только GIF, WebP, PNG и JPG",
     "notify.vsh.game_icons.load_failed": "AniketosHEN: не удалось показать %s, остаётся иконка игры. Используйте не больше 300x300 и 150 кадров",
