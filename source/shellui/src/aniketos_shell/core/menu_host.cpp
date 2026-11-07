@@ -52,12 +52,21 @@ uintptr_t module_base(const char *name) {
   return base > 0x10000 ? base : 0;
 }
 
-void tick_cheats_menu() {
+/* For the log: who had the screen when the Shell Menu stood aside. */
+const char *focus_name(FocusLayer focus) {
+  static const char *const kNames[] = {"unknown", "game", "home", "shell-app",
+                                       "other"};
+  return kNames[static_cast<int>(focus)];
+}
+
+void tick_cheats_menu(FocusLayer focus) {
   /* The Shell Menu belongs to the home screen. While a game or application
      is in the foreground it stays closed and the L1+R3 shortcut is ignored.
      The controller is only taken while the cheats menu (L1+L3+R3) is open
      over the game. */
-  (void)Input::ConsumeToggleRequest();
+  if (Input::ConsumeToggleRequest())
+    LOG_INFO("[ANIVSH:INPUT] L1+R3 ignored: an app is in front (focus=%s)",
+             focus_name(focus));
   const bool cheats_requested = Input::ConsumeCheatsToggleRequest();
   const uint32_t buttons_down = Input::ConsumeButtonsDown();
   const uint32_t buttons_repeated = Input::ConsumeRepeatedButtons();
@@ -184,10 +193,10 @@ void Tick() {
       ShellMenu::EnterGameSession();
       s_game_session_active = true;
       Input::SetMenuCapturing(false);
-      LOG_INFO("[ANIVSH:LIFE] HomeUI -> game title=%s",
-               running_title.c_str());
+      LOG_INFO("[ANIVSH:LIFE] HomeUI -> game title=%s focus=%s",
+               running_title.c_str(), focus_name(focus));
     }
-    tick_cheats_menu();
+    tick_cheats_menu(focus);
     return;
   }
 
