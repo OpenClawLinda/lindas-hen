@@ -350,9 +350,10 @@ R"JS((function () {
 
   /* The app up and drawing: the native side stops counting this start. */
   setTimeout(function () {
-    /* the browser's own modules come when a browser card is opened */
-    diag.summary(['webpack require', 'React', 'jsx', 'root'],
-                 ['card class', 'menu', 'card', 'guide']);
+    /* the card modules (AppModuleCardRoot among them) come with the first
+       card the app shows, which can be later than this */
+    diag.summary(['webpack require', 'React', 'jsx'],
+                 ['root', 'card class', 'menu', 'card', 'guide']);
     log('alive patched=' + JSON.stringify(B.seen) + ' hooked=' + hooked);
   }, 8000);
   log('installed');
