@@ -4,7 +4,7 @@
  *   font_size from overlay.font_size (14/18/24), font_style=1 (Bold), font_weight=900
  *   per-metric label colors; values white
  *   bg_color=000000B4 (~70% black Panel)
- *   EnableThemedTextShadow, UI2.Panel Background*
+ *   UI2.Panel Background*
  */
 
 #include "hooked_funcs.hpp"
@@ -397,19 +397,11 @@ bool CreateGameWidget(CreateWidget widget) {
       created_all = false;
       continue;
     }
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, label, "PositionType", 1); }
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, label, "MarginLeft", 0.0f); }
-    Set_Property(labelClass, label, "MarginTop",
-                 g_overlay_layout.label_margin_top);
     Set_Property(labelClass, label, "Width", kInitialLabelWidth);
     Set_Property(labelClass, label, "HorizontalAlignment", kAlignLeft);
     Set_Property(labelClass, label, "VerticalAlignment", kAlignTop);
     Set_Property(labelClass, label, "FitWidthToText", false);
     Set_Property(labelClass, label, "FitHeightToText", true);
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, label, "NumberOfLines", 1); }
     Widget_Append_Child(cell ? cell : root, label);
     if (!cell)
       created_all = false;

@@ -1,16 +1,12 @@
 void style_clock_date_label(MonoObject *label) {
   MonoClass *klass = cls(label);
   Set_Property(klass, label, "VerticalAlignment", 0);
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set_Property(klass, label, "MaxLineCount", 1); }
-  Set_Property(klass, label, "NumberOfLines", 1);
+  Set_Property(klass, label, "MaxLineCount", 1);
   Set_Property(klass, label, "TextTrimming", 0);
   Set_Property(klass, label, "FitWidthToText", false);
   Set_Property(klass, label, "FitHeightToText", false);
   Set_Property(klass, label, "EnableThemedColor", false);
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set_Property(klass, label, "EnableThemedShadowColor", false); }
-  Set_Property(klass, label, "EnableThemedTextShadow", true);
+  Set_Property(klass, label, "EnableThemedShadowColor", false);
   Set_Property(klass, label, "HorizontalAlignment", 1);
 }
 

@@ -1,4 +1,3 @@
-#include "x5guard/diag.hpp"
 #include "aniketos_theme/animation.hpp"
 #include "aniketos_theme/clock/clock_text.hpp"
 #include "aniketos_theme/customization.hpp"
@@ -305,8 +304,7 @@ void restore_stock_layout(MonoObject *label, float x, float width,
   set_object_property(label, "X", x);
   set_object_property(label, "Width", width);
   set_object_property(label, "Height", height);
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    set_object_property(label, "NumberOfLines", 1); }
+  set_object_property(label, "MaxLineCount", 1);
   set_object_property(label, "HorizontalAlignment", 2);
   set_object_property(label, "VerticalAlignment", 0);
   set_object_property(label, "FitWidthToText", false);
@@ -468,8 +466,6 @@ void prepare_space_tab_label(MonoObject *label, const std::string &stock) {
   set_object_property(label, "FitWidthToText", true);
   set_object_property(label, "FitHeightToText", false);
   set_object_property(label, "TextTrimming", 0);
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    set_object_property(label, "NumberOfLines", 1); }
   set_object_property(label, "MaxLineCount", 1);
   LOG_INFO("[HOME-SPACES:NATIVE] %s label auto-width enabled label=%p "
            "width=%.1f height=%.1f",
@@ -787,8 +783,6 @@ void layout_native_clock(MonoObject *label, const std::string &time_text) {
   set_object_property(label, "MaxLineCount", 1);
   set_object_property(label, "HorizontalAlignment", 2);
   set_object_property(label, "VerticalAlignment", 0);
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    set_object_property(label, "NumberOfLines", 1); }
   set_object_property(label, "X", x);
   set_object_property(label, "Width", desired);
   if (clock_target() == label) {

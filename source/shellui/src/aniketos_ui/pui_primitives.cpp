@@ -248,8 +248,6 @@ MonoObject *new_widget(const Runtime &runtime, MonoClass *klass, bool own) {
 
 void place(MonoClass *klass, MonoObject *widget, const char *name, float size) {
   Set(klass, widget, "Name", managed_string(name ? name : ""));
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set(klass, widget, "PositionType", 0); }
   Set(klass, widget, "X", 0.0f);
   Set(klass, widget, "Y", 0.0f);
   Set(klass, widget, "Width", size);
@@ -295,8 +293,7 @@ MonoObject *CreateLabel(const Runtime &runtime, MonoObject *parent,
   Set(runtime.label, label, "VerticalAlignment", 2); // Center
   Set(runtime.label, label, "FitWidthToText", false);
   Set(runtime.label, label, "FitHeightToText", false);
-  // UI2.Label on 11.40 exposes MaxLineCount, not NumberOfLines. The latter
-  // silently did nothing and allowed one-line HUD labels to wrap/ellipsize.
+  // UI2.Label exposes MaxLineCount; NumberOfLines does not exist on it.
   Set(runtime.label, label, "MaxLineCount", std::max(lines, 1));
   Set(runtime.label, label, "TextTrimming", 0); // None
   Set(runtime.label, label, "EnableThemedColor", false);

@@ -1,10 +1,12 @@
 #include "icon_color_internal.hpp"
 
 #include "aniketos_theme/icon_color.hpp"
+#include "hooked_funcs.hpp"
 #include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 
@@ -122,6 +124,19 @@ void hook_image_sources(MonoImage *pui, int rows) {
   hook_image_source_setters(candidates);
 }
 
+/* The rows inherit MenuListItem.set_IconImage, which settings_row_icon detours
+   when the core hooks install (before this) and which calls MenuIconSet: its
+   rows are tinted there, and a second detour of it would only fail. */
+uint64_t row_icon_setter_owned_elsewhere(MonoImage *pui, int rows) {
+  if (!MenuListItem_SetIconImage || !mono_class_get_method_from_name)
+    return 0; /* that hook is not in: ours takes the setter */
+  MonoClass *item = find_pui_class(pui, rows, "MenuListItem");
+  MonoMethod *setter =
+      item ? mono_class_get_method_from_name(item, "set_IconImage", 1)
+           : nullptr;
+  return setter ? mono_compile_method(setter) : 0;
+}
+
 void hook_menu_icons(MonoImage *pui, int rows) {
   std::vector<SetterCandidate> candidates;
   for (const char *type : {"MenuListButton", "MenuListSubmenu",
@@ -132,6 +147,21 @@ void hook_menu_icons(MonoImage *pui, int rows) {
       continue;
     for (const char *property : {"IconUri", "IconImage"})
       add_object_setter(klass, type, property, candidates);
+  }
+  if (const uint64_t owned = row_icon_setter_owned_elsewhere(pui, rows)) {
+    const auto shared = [owned](const SetterCandidate &candidate) {
+      return candidate.address == owned;
+    };
+    const auto first =
+        std::find_if(candidates.begin(), candidates.end(), shared);
+    if (first != candidates.end())
+      LOG_INFO("[ICONCOLOR] menu-icon type=%s property=%s setter=0x%llx "
+               "tinted by the settings row hook",
+               first->type, first->property,
+               static_cast<unsigned long long>(owned));
+    candidates.erase(
+        std::remove_if(candidates.begin(), candidates.end(), shared),
+        candidates.end());
   }
   hook_menu_icon_setters(candidates);
 }

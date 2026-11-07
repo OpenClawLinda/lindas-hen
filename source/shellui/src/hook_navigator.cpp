@@ -22,30 +22,14 @@
  * Use BootHelper.Boot for in-session navigation:
  *   main → debug settings old → SettingPage
  *
- * Debounce only (short window). A sticky "pending" flag is wrong: UpdateNavigationState
- * often never reports "DebugSettingsOldScreen" in ToString after a successful open, so
- * the flag stayed true forever → 2nd GetModel no-ops + skips orig → blank RN page.
+ * Debounce only (short window). A sticky "pending" flag never cleared after a
+ * successful open → 2nd GetModel no-ops + skips orig → blank RN page.
  */
 
 
-/** Ignore duplicate GetModel + UpdateNavigationState within this window. */
+/** Ignore duplicate GetModel calls within this window. */
 static constexpr auto kLegacyNavDebounce = std::chrono::milliseconds(750);
 static std::chrono::steady_clock::time_point g_last_legacy_nav{};
-
-static std::string MonoObjectToString(MonoObject *obj) {
-  if (!obj || !mono_object_get_class)
-    return "";
-
-  MonoClass *klass = mono_object_get_class(obj);
-  if (!klass)
-    return "";
-
-  MonoString *text = Invoke<MonoString *>(nullptr, klass, obj, "ToString");
-  if (!text)
-    return "";
-
-  return Mono_to_String(text);
-}
 
 static bool within_legacy_nav_debounce() {
   const auto now = std::chrono::steady_clock::now();
@@ -106,49 +90,6 @@ static void navigate_legacy_debug_settings(const char *reason) {
   X5Guard::Diag::Note(X5Guard::Diag::Kind::Detour, "BootHelper.Boot", false,
                       "neither overload hooked; GoToURI fallback", "Toolbox");
   GoToURI(shellui_debug_settings_toolbox_uri_simple());
-}
-
-void ReactNavigatorManager_UpdateNavigationState_Hook(MonoObject *instance,
-                                                      MonoObject *state) {
-  if (!shellui_hooks_are_ready()) {
-    if (ReactNavigatorManager_UpdateNavigationState_Orig)
-      ReactNavigatorManager_UpdateNavigationState_Orig(instance, state);
-    return;
-  }
-
-  std::string state_text = MonoObjectToString(state);
-
-  if (!shellui_debug_settings_uses_old_route()) {
-    if (ReactNavigatorManager_UpdateNavigationState_Orig)
-      ReactNavigatorManager_UpdateNavigationState_Orig(instance, state);
-    return;
-  }
-
-  // Back on settings home → next toolbox open must not be debounced as "duplicate".
-  if (state_text.find("ps5:settings:main") != std::string::npos ||
-      state_text.find("CategoriesScreen") != std::string::npos) {
-    if (g_last_legacy_nav.time_since_epoch().count() != 0)
-      clear_legacy_nav_debounce("settings main/categories");
-  }
-
-  if (state_text.find("DebugSettingsOldScreen") != std::string::npos ||
-      state_text.find("ps5:settings:debug settings old") != std::string::npos) {
-    // Arrived on legacy host; keep short debounce so dual hooks don't double-Boot.
-    // (timestamp already set by navigate; do not clear here.)
-  }
-
-  // Categories type:screen → DebugSettingsScreen never hits BootHelper URI rewrite.
-  if (state_text.find("DebugSettingsScreen") != std::string::npos &&
-      state_text.find("DebugSettingsOldScreen") == std::string::npos &&
-      state_text.find("ps5:settings:debug settings old") == std::string::npos) {
-    LOG_DEBUG("[DBG-NAV] block DebugSettingsScreen state apply");
-    navigate_legacy_debug_settings("UpdateNavigationState");
-    // Do not apply RN DebugSettings native scene.
-    return;
-  }
-
-  if (ReactNavigatorManager_UpdateNavigationState_Orig)
-    ReactNavigatorManager_UpdateNavigationState_Orig(instance, state);
 }
 
 void DebugSettings_GetModel_Hook(MonoObject *instance, MonoObject *param,

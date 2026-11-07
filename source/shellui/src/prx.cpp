@@ -650,13 +650,6 @@ bool install_hooks(const ShellImages& img) {
       return false;
   }
 
-  // --- Optional diagnostics (log only) ---
-  (void)install_optional_diag(
-      "[DBG-NAV] UpdateNavigationState", img.react_pui, "ReactNative.Views.UI3.View",
-      "ReactNavigatorManager", "UpdateNavigationState", 1,
-      reinterpret_cast<void*>(&ReactNavigatorManager_UpdateNavigationState_Hook),
-      reinterpret_cast<void**>(&ReactNavigatorManager_UpdateNavigationState_Orig));
-
   {
     Diag::Scope s("HomeTopNav");
     install_homeui_top_nav_hooks(img.react_pui);

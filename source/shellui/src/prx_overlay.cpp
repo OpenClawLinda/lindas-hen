@@ -228,19 +228,14 @@ void set_label_layout(const char *widget_name, float margin_left,
     Set(panel_cls, cell, "Height", g_overlay_layout.bar_h);
   }
 
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set(label_cls, label, "PositionType", 1); }
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set(label_cls, label, "MarginLeft", 0.0f); }
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set(label_cls, label, "MarginTop", margin_top); }
+  /* margin_top unused: UI2 has no PositionType/Margin*, the label sits at the
+     cell's top as it always has. */
   Set(label_cls, label, "Width", width);
   Set(label_cls, label, "HorizontalAlignment", 0);
   Set(label_cls, label, "VerticalAlignment", 0);
   Set(label_cls, label, "FitWidthToText", false);
   Set(label_cls, label, "FitHeightToText", true);
-  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-    Set(label_cls, label, "NumberOfLines", 1); }
+  Set(label_cls, label, "MaxLineCount", 1);
 }
 
 struct PlacedLabel {
@@ -258,7 +253,7 @@ constexpr int kFullLayoutEveryCalls = 20;
 
 /**
  * Lay out metrics as slots packed left/center/right on the full-width bar.
- * Labels use PositionType + margins layout.
+ * Each label sits at the top of its own cell panel, which is placed by X/Y.
  * Horizontal: label + value(s) + " | " between items (not after the last).
  *
  * Width is measured from the live text so groups (esp. RAM / IP / all-CPU)

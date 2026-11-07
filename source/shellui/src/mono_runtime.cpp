@@ -97,12 +97,8 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
     mono_runtime_object_init(labelInstance);
 
     Set_Property(labelClass, labelInstance, "Name", mono_string_new(Root_Domain, name));
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, labelInstance, "PositionType", 1); }
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, labelInstance, "MarginLeft", x); }
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, labelInstance, "MarginTop", y); }
+    /* x, y unused: UI2 has no PositionType/Margin* (UI3 layout nodes only), so
+       they never applied; the label stays at 0,0 of the cell its caller makes. */
     Set_Property(labelClass, labelInstance, "Text", mono_string_new(Root_Domain, text));
     Set_Property_Invoke(labelClass, labelInstance, "Font", font);
     Set_Property(labelClass, labelInstance, "HorizontalAlignment", horzAlign);
@@ -111,11 +107,9 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
 
     Set_Property(labelClass, labelInstance, "FitWidthToText", false);
     Set_Property(labelClass, labelInstance, "FitHeightToText", true);
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, labelInstance, "NumberOfLines", 1); }
-    /* Readable HUD text on dark bar. */
-    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
-      Set_Property(labelClass, labelInstance, "EnableThemedTextShadow", true); }
+    Set_Property(labelClass, labelInstance, "MaxLineCount", 1);
+    /* No text shadow: Label has no EnableThemedTextShadow (a Scene internal);
+       a shadow needs a TextShadowSettings object and never showed so far. */
 
     return labelInstance;
 }

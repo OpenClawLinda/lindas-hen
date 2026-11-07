@@ -211,8 +211,8 @@ void hook_group(const char *kind,
     if (!InstallDetour(candidate.address,
                        reinterpret_cast<void *>(detours[index]),
                        reinterpret_cast<void **>(&hooks.originals[index]))) {
-      /* already detoured by another hook of ours, as MenuListItem.IconImage
-         is by settings_row_icon, which calls MenuIconSet */
+      /* a real failure, noted by the detour observer: a setter another hook
+         of ours owns (MenuListItem.set_IconImage) is left out by Install */
       LOG_INFO("[ICONCOLOR] %s setter not hooked type=%s property=%s "
                "setter=0x%llx",
                kind, candidate.type, candidate.property, setter);

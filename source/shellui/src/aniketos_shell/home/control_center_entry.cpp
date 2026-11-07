@@ -87,7 +87,12 @@ MonoObject *find_scene(MonoObject *scene, int depth, const Wanted &wanted) {
     return nullptr;
   if (wanted(scene))
     return scene;
-  MonoObject *list = Reflect::FieldValue(scene, "subSceneList");
+  MonoObject *list = nullptr;
+  {
+    /* UI3 scenes hold their sub-scenes there; a UI2 scene on the way has none */
+    X5Guard::Diag::Probe optional_probe;
+    list = Reflect::FieldValue(scene, "subSceneList");
+  }
   const int count = list ? count_of(list) : 0;
   for (int i = 0; i < count && i < 40; ++i)
     if (MonoObject *found = find_scene(item_of(list, i), depth + 1, wanted))
