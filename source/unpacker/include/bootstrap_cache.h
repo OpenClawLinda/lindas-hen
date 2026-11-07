@@ -25,11 +25,12 @@ extern "C" {
 bool bootstrap_cache_prepare_dir(void);
 
 /**
- * True when @path exists, is exactly @expected_size bytes, and a chunked
- * digest of the file matches @expected_digest / @digest_size.
+ * Read @path into a malloc'd buffer when it is exactly @expected_size bytes
+ * and its SHA-1 matches @expected_digest / @digest_size; NULL otherwise.
  */
-bool bootstrap_cache_matches(const char *path, size_t expected_size,
-                             const uint8_t *expected_digest, size_t digest_size);
+uint8_t *bootstrap_cache_load(const char *path, size_t expected_size,
+                              const uint8_t *expected_digest,
+                              size_t digest_size);
 
 /**
  * Atomically replace @path with @elf via a temp file + rename(). False

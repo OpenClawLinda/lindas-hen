@@ -5,10 +5,12 @@
  *
  *   bootstrap_payload — embedded blob, size, SHA-1, LZMA
  *   bootstrap_cache   — /user/data/AniketosHEN/aniketoshen.elf
- *   elfldr_remote     — 9021 memory send and file: URI
+ *   elfldr_remote     — 9021 memory send
  *
- * Cache misses and cache-send failures fall back to decompress + memory
- * send. A failed write must never block boot.
+ * A cache hit skips LZMA but is still sent as raw ELF bytes: elfldr builds
+ * older than Feb 2026 (shipped with some exploit hosts) drop file: URIs
+ * without an error. Misses and send failures fall back to decompress + send.
+ * A failed write must never block boot.
  */
 
 #include <onion/distribution.h>
@@ -62,16 +64,21 @@ int main(void) {
   const size_t expected_size = bootstrap_payload_expected_size();
 
   (void)bootstrap_cache_prepare_dir();
-  if (have_sha1 && expected_size > 0 &&
-      bootstrap_cache_matches(ONIONHEN_CACHED_ELF, expected_size, expected_sha1,
-                              SHA1_DIGEST_SIZE)) {
-    LOG_DEBUG("bootstrap cache hit, sending file URI");
-    if (elfldr_remote_send_file_to(ELFLDR_REMOTE_PORT, ONIONHEN_CACHED_ELF))
+  uint8_t *elf = have_sha1 ? bootstrap_cache_load(ONIONHEN_CACHED_ELF,
+                                                  expected_size, expected_sha1,
+                                                  SHA1_DIGEST_SIZE)
+                           : NULL;
+  if (elf) {
+    LOG_DEBUG("bootstrap cache hit, sending cached ELF");
+    const bool sent =
+        elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, elf, expected_size);
+    free(elf);
+    if (sent)
       return 0;
-    LOG_WARN("bootstrap cache file URI failed; falling back to memory send");
+    LOG_WARN("bootstrap cache send failed; falling back to decompress");
+    elf = NULL;
   }
 
-  uint8_t *elf = NULL;
   size_t elf_size = 0;
   switch (bootstrap_payload_decompress(&elf, &elf_size)) {
   case BOOTSTRAP_PAYLOAD_OK:
