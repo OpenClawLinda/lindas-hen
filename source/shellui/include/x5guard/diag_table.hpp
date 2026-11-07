@@ -184,6 +184,26 @@ public:
   unsigned Misses() const { return misses_; }
   unsigned Overflow() const { return overflow_; }
 
+  /* What is missing, as one line per target and per feature-off reason,
+     sorted: the same problems give the same text however the session went
+     (counts and times are left out), so a report is sent again only when
+     something new is missing. Empty when nothing is. */
+  std::string MissingSignature() const {
+    std::vector<std::string> lines;
+    for (const auto &item : entries_)
+      if (item.second.misses)
+        lines.push_back(item.second.component + "|" +
+                        KindName(item.second.kind) + "|" + item.second.what);
+    for (const auto &item : off_)
+      for (const std::string &reason : item.second)
+        lines.push_back(item.first + "|off|" + reason);
+    std::sort(lines.begin(), lines.end());
+    std::string out;
+    for (const std::string &line : lines)
+      out += line + "\n";
+    return out;
+  }
+
   /* "OSK, PadSpeaker": components with a miss, by name. */
   std::string MissingComponents() const {
     std::vector<std::string> names;

@@ -1,5 +1,5 @@
 ## Added
-- Toolbox > x5Guard™ > Diagnostics: AniketosHEN now notes every system part it looks for and can send a report saying what is missing on your firmware, so problems can be fixed.
+- Toolbox > x5Guard™ > Diagnostics: AniketosHEN now notes every system part it looks for and, with Send error reports on, reports what is missing on your firmware (on its own when something new is missing, or with Send report), so problems can be fixed.
 
 ## Changed
 

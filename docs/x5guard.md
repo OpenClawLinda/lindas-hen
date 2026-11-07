@@ -287,9 +287,15 @@ installed), then again when new misses arrive, at most every 30 s, and when
 **Toolbox → x5Guard™ → Diagnostics → Send report** sends the report through
 the same relay as the error reports (`ANIKETOSHEN_REPORT_URL`, honouring
 `[reports] send`), scrubbed the same way, with the local user names removed
-before it leaves the console. Nothing is sent unless the player chooses it.
-The page also shows the hits, the misses and the components with a miss
-*(page being finished)*.
+before it leaves the console. It is also sent on its own: after a report is
+written, its `MissingSignature()` (the sorted list of missing targets and
+feature-off reasons, without counts or times) is compared with
+`/data/AniketosHEN/x5guard_diag.sent`; when it differs and `[reports] send`
+is on, `Diag::Tick` asks util (`BREW_UTIL_SEND_X5GUARD_DIAG`) to send it and
+records the signature, so the same problems are sent once, not at every
+start. With `[reports] send` off nothing leaves the console. The relay (the
+GoodFeelings bot) posts kind `x5guard-diag` to the private #x5guard-logs
+channel (owner and Developer role only) instead of the crash channel.
 
 ### How to diagnose a broken feature from a report
 

@@ -4,6 +4,8 @@
 #include "aniketos_shell/hardware/firmware_version.hpp"
 #include "x5guard/diag_table.hpp"
 #include "x5guard/diag_tick.hpp"
+#include "hooked_funcs.hpp"
+#include "ipc.hpp"
 
 #include <onion/distribution.h>
 #include <onion/log.h>
@@ -24,6 +26,10 @@ constexpr const char *kLogPath = ONION_DIST_USER_DATA_ROOT "/x5guard_diag.log";
 constexpr const char *kReportPath =
     ONION_DIST_USER_DATA_ROOT "/x5guard_diag.json";
 constexpr long kLogCap = 128 * 1024;
+/* What the last report sent on its own held (MissingSignature): the same
+   problems are not sent again at every start. */
+constexpr const char *kSentPath =
+    ONION_DIST_USER_DATA_ROOT "/x5guard_diag.sent";
 constexpr int64_t kFirstReportMs = 45 * 1000;
 constexpr int64_t kReportEveryMs = 30 * 1000;
 
@@ -44,6 +50,30 @@ std::atomic<unsigned> s_changes{0}; /* misses and new reasons, for Tick */
 std::mutex s_file_lock;   /* the log file, never held with s_lock */
 std::mutex s_report_lock; /* one report writer at a time */
 std::atomic<bool> s_writing{false};
+/* A report with something new missing, waiting to be sent by Tick. */
+std::mutex s_send_lock;
+std::string s_send_signature;
+std::atomic<bool> s_send_due{false};
+
+std::string ReadSent() {
+  std::string text;
+  if (FILE *file = std::fopen(kSentPath, "r")) {
+    char buffer[4096];
+    size_t got;
+    while ((got = std::fread(buffer, 1, sizeof(buffer), file)) > 0 &&
+           text.size() < (64u << 10))
+      text.append(buffer, got);
+    std::fclose(file);
+  }
+  return text;
+}
+
+void WriteSent(const std::string &signature) {
+  if (FILE *file = std::fopen(kSentPath, "w")) {
+    std::fwrite(signature.data(), 1, signature.size(), file);
+    std::fclose(file);
+  }
+}
 
 /* Starts over past the cap: a record, not an archive. */
 void AppendLog(const std::string &component, const char *kind,
@@ -85,9 +115,48 @@ const Table::Context &ConsoleContext() {
 }
 
 void *ReportWorker(void *) {
-  WriteReport();
+  if (!WriteReport().empty()) {
+    /* something missing that the last report sent did not hold: queued
+       for Tick, which asks util to send it like the other reports */
+    std::string signature;
+    {
+      std::lock_guard<std::mutex> hold(s_lock);
+      signature = s_store.MissingSignature();
+    }
+    if (!signature.empty() && signature != ReadSent()) {
+      std::lock_guard<std::mutex> hold(s_send_lock);
+      s_send_signature = signature;
+      s_send_due.store(true);
+    }
+  }
   s_writing.store(false);
   return nullptr;
+}
+
+/* The report sent through util's report pipeline (scrubbed, opt-in: only
+   with [reports] send on and a relay in this build). Frame thread. */
+void SendQueued() {
+  if (!s_send_due.exchange(false))
+    return;
+#ifdef ONION_REPORT_URL
+  const bool relay = ONION_REPORT_URL[0] != '\0';
+#else
+  const bool relay = false;
+#endif
+  if (!relay || !g_settings.reports_send)
+    return;
+  std::string signature;
+  {
+    std::lock_guard<std::mutex> hold(s_send_lock);
+    signature = s_send_signature;
+  }
+  std::string state;
+  const bool sent = IPC_Client::getInstance(true).IPCSendCommand(
+      BREW_UTIL_SEND_X5GUARD_DIAG, state);
+  LOG_INFO("[X5GUARD:DIAG] report sent on its own: %s",
+           sent ? state.c_str() : "util not answering");
+  if (sent && state == "queued")
+    WriteSent(signature);
 }
 
 } // namespace
@@ -200,6 +269,7 @@ std::string MissingComponents() {
 
 void Tick() {
   /* the frame thread only */
+  SendQueued();
   static int64_t s_due_ms = 0;
   static bool s_reported = false;
   static unsigned s_reported_changes = 0;

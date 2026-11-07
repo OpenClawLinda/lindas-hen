@@ -262,10 +262,11 @@ also written to `/data/AniketosHEN/x5guard.log`.
 
 **Diagnostics** (**Toolbox → x5Guard™ → Diagnostics**) shows how many system
 parts AniketosHEN looked for and which ones it could not find on your
-firmware. If something does not work and you are asked for a report, open the
-page and choose **Send report**: it sends the list of what is missing, with
-your firmware and console model and scrubbed of IDs, through the same relay
-as error reports. Nothing is sent unless you choose it. The report is kept in
+firmware. With **Send error reports** on (Toolbox → Advanced Debug), the
+report goes to the maintainers on its own, like the error reports, whenever
+something new is missing: the list of what is missing, with your firmware and
+console model, scrubbed of IDs. **Send report** on the page sends it at once.
+With error reports off, nothing is sent. The report is kept in
 `/data/AniketosHEN/x5guard_diag.json`.
 
 [nanoDNS](https://github.com/drakmor/nanoDNS) (in the Payload Manager
