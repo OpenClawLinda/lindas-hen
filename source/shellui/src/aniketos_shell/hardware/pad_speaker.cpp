@@ -56,6 +56,11 @@ struct Api {
 };
 Api s_api;
 bool s_resolved = false;
+/* the text could not be made readable (seen right at ShellUI start-up on
+   13.42): resolve() tries again a few times */
+bool s_text_busy = false;
+int s_resolve_tries = 0;
+time_t s_resolve_at = 0;
 
 std::atomic<bool> s_running{false};
 std::atomic<bool> s_stop{false};
@@ -88,8 +93,9 @@ const uint8_t *find_bytes(const uint8_t *from, size_t length, const void *needle
 
 /* The capture request has no known export name: it is the function that
    formats "socket_audio_%d" (the socket the server hands the ring's fd
-   over) and invokes server method 0x6e. Its code is execute-only, so the
-   text is made readable for the search and set back afterwards. */
+   over) and invokes server method 0x6e (0x6f on 13.42). Its code is
+   execute-only, so the text is made readable for the search and set back
+   afterwards. */
 CaptureFn find_capture(uint32_t module) {
   using GetModuleInfoFn = int (*)(uint32_t handle, ModuleInfo *info);
   uint32_t kernel = 0;
@@ -117,10 +123,12 @@ CaptureFn find_capture(uint32_t module) {
       name = find_bytes(start, info.segments[i].size, "socket_audio_%d", 16);
     }
   }
-  const bool readable =
-      text && name &&
-      kernel_mprotect(getpid(), reinterpret_cast<intptr_t>(text), text_size,
-                      PROT_READ | PROT_EXEC) == 0;
+  const int protect =
+      text && name ? kernel_mprotect(getpid(), reinterpret_cast<intptr_t>(text),
+                                     text_size, PROT_READ | PROT_EXEC)
+                   : -1;
+  const bool readable = protect == 0;
+  s_text_busy = text && name && !readable;
   CaptureFn found = nullptr;
   const uint8_t *reference = nullptr;
   for (size_t i = 0; readable && !found && i + 7 <= text_size; ++i) {
@@ -136,8 +144,12 @@ CaptureFn find_capture(uint32_t module) {
     for (size_t start = i; start > 0 && i - start < 0x400; --start) {
       if (std::memcmp(text + start, "\x55\x48\x89\xe5", 4) != 0)
         continue;
-      if (find_bytes(text + start, i - start, "\xbe\x6e\x00\x00\x00", 5))
-        found = reinterpret_cast<CaptureFn>(const_cast<uint8_t *>(text + start));
+      /* mov esi, <method>: 0x6e on 11.40, 0x6f on 13.42 (the server's
+         method table grows), so any number from 0x6e up to 0xff */
+      for (size_t at = start; !found && at + 5 <= i; ++at)
+        if (text[at] == 0xbe && text[at + 1] >= 0x6e &&
+            std::memcmp(text + at + 2, "\x00\x00\x00", 3) == 0)
+          found = reinterpret_cast<CaptureFn>(const_cast<uint8_t *>(text + start));
       break;
     }
   }
@@ -146,8 +158,8 @@ CaptureFn find_capture(uint32_t module) {
                           text_size, text_prot);
   if (!found) /* which step another firmware's library no longer matches */
     LOG_WARN("[PADSPK] capture request not found: name=%p readable=%d "
-             "reference=%p",
-             static_cast<const void *>(name), readable,
+             "(%d) reference=%p",
+             static_cast<const void *>(name), readable, protect,
              static_cast<const void *>(reference));
   return found;
 }
@@ -155,6 +167,10 @@ CaptureFn find_capture(uint32_t module) {
 bool resolve() {
   if (s_resolved)
     return s_api.capture != nullptr;
+  const time_t now = std::time(nullptr);
+  if (now < s_resolve_at)
+    return false;
+  s_resolve_at = now + 5;
   s_resolved = true;
   uint32_t module = 0;
   if (kernel_dynlib_handle(getpid(), "libSceAudioOut.sprx", &module) != 0)
@@ -170,6 +186,8 @@ bool resolve() {
     (void)init(); /* already done by ShellUI: harmless */
   if (s_api.open && s_api.output && s_api.close)
     s_api.capture = find_capture(module);
+  if (!s_api.capture && s_text_busy && ++s_resolve_tries < 12)
+    s_resolved = false;
   LOG_INFO("[PADSPK] open=%p output=%p capture=%p",
            reinterpret_cast<void *>(s_api.open),
            reinterpret_cast<void *>(s_api.output),
