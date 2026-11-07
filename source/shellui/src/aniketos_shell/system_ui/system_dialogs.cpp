@@ -2,6 +2,7 @@
 
 #include "aniketos_ui/home_scene.hpp"
 #include "system_dialogs_internal.hpp"
+#include "x5guard/diag.hpp"
 
 #include <cstring>
 #include <initializer_list>
@@ -49,13 +50,17 @@ bool open_dialog(const char *name, void **arguments, int count,
   MonoClass *klass = ui3_class(name);
   if (!scene)
     scene = host_scene();
-  if (!klass)
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                           "Sce.PlayStation.PUI.UI3 dialog class",
+                           klass != nullptr, name))
     return result.fail(std::string("UI3.") + name + " not found");
   if (!scene)
     return result.fail("no Home scene to open the dialog on");
   MonoObject *dialog = mono_object_new(mono_domain_get(), klass);
   MonoMethod *constructor = Reflect::MethodOf(klass, ".ctor", count);
-  if (!dialog || !constructor)
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "UI3 dialog .ctor",
+                           dialog && constructor,
+                           std::string(name) + "/" + std::to_string(count)))
     return result.fail(std::string(name) + " constructor not found");
   MonoObject *exception = nullptr;
   mono_runtime_invoke(constructor, dialog, arguments, &exception);
@@ -155,8 +160,14 @@ MonoObject *new_list_for(MonoObject *owner, const char *getter) {
 bool checked_call(MonoObject *object, const char *name, void *argument,
                   Failure &result) {
   MonoMethod *method = Reflect::MethodOf(object, name, 1);
-  if (!method)
+  if (!method) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "UI3 dialog method", false,
+                        std::string(name) + "/1 on " +
+                            (object ? mono_class_get_name(
+                                          mono_object_get_class(object))
+                                    : "null"));
     return result.fail(std::string("no method ") + name);
+  }
   void *arguments[1] = {argument};
   MonoObject *exception = nullptr;
   mono_runtime_invoke(method, object, arguments, &exception);

@@ -17,6 +17,7 @@
 #include "hooked_funcs.hpp"
 #include "homeui_top_nav_patch.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 #include "x5guard/guard.hpp"
 #include "x5guard/psn_shield.hpp"
 
@@ -36,6 +37,8 @@
 
 namespace ScriptInjector {
 namespace {
+
+namespace Diag = X5Guard::Diag;
 
 /* Present while an injection is in flight, holding the script's url. If
    ShellUI dies inside it the file stays, and the next start counts that as a
@@ -105,6 +108,11 @@ void note_app_start(AppStarts &starts, const char *app,
     LOG_WARN("[HOMEJS] %s started %d times over before it was running with "
              "the script; it stays out until ShellUI starts again",
              app, starts.restarts);
+    Diag::FeatureOff("ScriptInjector",
+                     std::string(app) + " started " +
+                         std::to_string(starts.restarts) +
+                         " times before it ran with the script; scripts out "
+                         "until ShellUI starts again");
   }
 }
 
@@ -144,6 +152,32 @@ bool write_unconfirmed(const Unconfirmed &record) {
   return ok;
 }
 
+/* The component a script names in its diag line, as a literal that
+   outlives the note; an unknown name counts as "Script". */
+const char *script_component(const std::string &name) {
+  static const char *const kKnown[] = {"HomeScript",  "ControlCenterScript",
+                                       "TrophyTools", "ContentInfo",
+                                       "WebTiles",    "PsnShield"};
+  for (const char *known : kKnown)
+    if (name == known)
+      return known;
+  return "Script";
+}
+
+/* "ANIKETOS:diag|<component>|<what>|<0|1>|<detail>": a shape a page script
+   looked for. Diag logs the misses itself. */
+void note_script_shape(const std::string &line) {
+  const size_t c = line.find('|', 14);
+  const size_t w = c == std::string::npos ? c : line.find('|', c + 1);
+  if (w == std::string::npos || w + 1 >= line.size() || w == c + 1)
+    return;
+  const size_t d = line.find('|', w + 1);
+  Diag::Note(Diag::Kind::Script, line.substr(c + 1, w - c - 1).c_str(),
+             line[w + 1] == '1',
+             d == std::string::npos ? std::string() : line.substr(d + 1, 120),
+             script_component(line.substr(14, c - 14)));
+}
+
 /* The JS side reports through the executor's own logging hook. */
 void console_log_hook(MonoString *message, int level, void *a, void *b) {
   const std::string text = Mono_to_String(message);
@@ -151,7 +185,10 @@ void console_log_hook(MonoString *message, int level, void *a, void *b) {
   const bool web_tile = text.starts_with("ANIKETOS:web|");
   if (web_tile)
     WebTiles::HandleScriptMessage(text.substr(13));
-  if (text.starts_with("ANIKETOS") && !web_tile) {
+  const bool diag = text.starts_with("ANIKETOS:diag|");
+  if (diag)
+    note_script_shape(text);
+  if (text.starts_with("ANIKETOS") && !web_tile && !diag) {
     LOG_INFO("[HOMEJS] js: %s", text.substr(0, 400).c_str());
     if (text.starts_with("ANIKETOS web alive")) {
       std::lock_guard<std::mutex> lock(s_state_mutex);
@@ -187,11 +224,15 @@ void console_log_hook(MonoString *message, int level, void *a, void *b) {
     s_console_log_original(message, level, a, b);
 }
 
-bool eval(MonoObject *executor, const char *source, const char *url) {
+/* `error`, when given, gets a one-line summary of why the eval failed. */
+bool eval(MonoObject *executor, const char *source, const char *url,
+          std::string *error = nullptr) {
   MonoMethod *method =
       AniketosUI::Reflect::DeclaredMethod(s_executor_class, "EvalScript", 2);
   if (!method) {
     LOG_WARN("[HOMEJS] EvalScript(string, string) not found");
+    if (error)
+      *error = "JSJavaScriptExecutor.EvalScript/2 not found";
     return false;
   }
   void *args[2] = {mono_string_new(mono_domain_get(), source),
@@ -205,6 +246,9 @@ bool eval(MonoObject *executor, const char *source, const char *url) {
         c = ' ';
     for (size_t off = 0; off < message.size(); off += 400)
       LOG_WARN("[HOMEJS] eval failed: %s", message.substr(off, 400).c_str());
+    if (error)
+      *error = std::string("eval of ") + url + " failed: " +
+               message.substr(0, 100);
     return false;
   }
   return true;
@@ -212,6 +256,11 @@ bool eval(MonoObject *executor, const char *source, const char *url) {
 
 const char kInjectedScript[] =
 #include "home_inject_js.inc"
+    ;
+
+/* The diagnostics reporter every page script asks for (see the file). */
+const char kDiagPrelude[] =
+#include "diag_prelude_js.inc"
     ;
 
 const char *presence_name() {
@@ -279,9 +328,16 @@ template <typename BuildConfig>
 bool inject(MonoObject *executor, const std::string &app,
             BuildConfig build_config, const char *config_url,
             const char *script, const char *script_url) {
+  /* not over the bundle's run: other modules' notes from it are theirs */
+  Diag::Scope scope("ScriptInjector");
+  /* one report entry per script and app: "aniketos-trophy.js in rnps-trophy" */
+  const std::string what = std::string(script_url) + " in " + app.substr(0, 48);
   if (std::strcmp(script_url, s_left_out_script) == 0) {
     LOG_WARN("[HOMEJS] %s is left out: ShellUI died injecting it last time",
              script_url);
+    Diag::Note(Diag::Kind::Script, what.c_str(), false,
+               "left out: ShellUI died injecting it at the last start",
+               "ScriptInjector");
     return false;
   }
   const int fd = open(kPending, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -290,10 +346,17 @@ bool inject(MonoObject *executor, const std::string &app,
     close(fd);
   }
   const std::string config = build_config();
-  const bool ok = eval(executor, config.c_str(), config_url) &&
-                  eval(executor, script, script_url);
+  std::string error;
+  /* without it the scripts run as before, only unreported */
+  if (!eval(executor, kDiagPrelude, "aniketos-diag.js", &error))
+    Diag::Note(Diag::Kind::Script, "aniketos-diag.js", false, error,
+               "ScriptInjector");
+  error.clear();
+  const bool ok = eval(executor, config.c_str(), config_url, &error) &&
+                  eval(executor, script, script_url, &error);
   unlink(kPending);
   LOG_INFO("[HOMEJS] injected into '%s' ok=%d", app.c_str(), ok ? 1 : 0);
+  Diag::Note(Diag::Kind::Script, what.c_str(), ok, error, "ScriptInjector");
   return ok;
 }
 
@@ -396,14 +459,21 @@ void run_script_hook(MonoObject *executor, MonoObject *bundle) {
 }
 
 template <typename Detour>
-bool hook_executor(MonoImage *react_pui, const char *method, int parameters,
-                   Detour detour, Detour *original) {
+bool hook_executor(MonoImage *react_pui, const char *what, const char *method,
+                   int parameters, Detour detour, Detour *original) {
   const uint64_t address =
       s_executor_class ? Get_Address_of_Method(react_pui, s_executor_class,
                                                method, parameters)
                        : 0;
-  return address && InstallDetour(address, reinterpret_cast<void *>(detour),
-                                  reinterpret_cast<void **>(original));
+  const bool ok =
+      address && InstallDetour(address, reinterpret_cast<void *>(detour),
+                               reinterpret_cast<void **>(original));
+  Diag::Note(Diag::Kind::Method, what, ok,
+             ok                  ? std::string()
+             : !s_executor_class ? "class JSJavaScriptExecutor not found"
+             : !address          ? "class found, method not found"
+                                 : "method found, detour not installed");
+  return ok;
 }
 
 } // namespace
@@ -419,7 +489,13 @@ void NoteRequestedReload(const char *title_id) {
 }
 
 void Install(MonoImage *react_pui) {
-  if (!react_pui || s_run_script_original)
+  Diag::Scope scope("ScriptInjector");
+  if (!react_pui) {
+    Diag::FeatureOff("ScriptInjector", "ReactPUI image missing; no page "
+                                       "script goes in");
+    return;
+  }
+  if (s_run_script_original)
     return;
   /* Unconfirmed twice running: the script is left out for a pause of starts,
      then tried again (see kUnconfirmed). */
@@ -440,6 +516,11 @@ void Install(MonoImage *react_pui) {
              "out for this start (%d more), then tried again (delete %s to "
              "try at once)",
              s_unconfirmed.count, s_unconfirmed.left, kUnconfirmed);
+    Diag::FeatureOff("ScriptInjector",
+                     std::to_string(s_unconfirmed.count) +
+                         " starts in a row never confirmed the Home script; "
+                         "scripts out for this start (" +
+                         std::to_string(s_unconfirmed.left) + " more)");
   } else if (s_unconfirmed.count > 0) {
     LOG_WARN("[HOMEJS] the last %d start(s) never confirmed the script; "
              "trying again%s",
@@ -450,11 +531,23 @@ void Install(MonoImage *react_pui) {
   }
   s_executor_class = mono_class_from_name(
       react_pui, "ReactNative.JavaScriptCore.Executor", "JSJavaScriptExecutor");
-  const bool run_hooked = hook_executor(react_pui, "RunScript", 1,
-                                        run_script_hook, &s_run_script_original);
-  const bool log_hooked =
-      hook_executor(react_pui, "ConsoleLog", 4, console_log_hook,
-                    &s_console_log_original);
+  Diag::Note(Diag::Kind::Class,
+             "ReactNative.JavaScriptCore.Executor.JSJavaScriptExecutor",
+             s_executor_class != nullptr,
+             s_executor_class ? "" : "mono_class_from_name: not in ReactPUI");
+  const bool run_hooked =
+      hook_executor(react_pui, "JSJavaScriptExecutor.RunScript/1", "RunScript",
+                    1, run_script_hook, &s_run_script_original);
+  const bool log_hooked = hook_executor(
+      react_pui, "JSJavaScriptExecutor.ConsoleLog/4", "ConsoleLog", 4,
+      console_log_hook, &s_console_log_original);
+  if (!run_hooked)
+    Diag::FeatureOff("ScriptInjector", "RunScript not hooked; no page script "
+                                       "goes in");
+  else if (!log_hooked)
+    Diag::FeatureOff("ScriptInjector",
+                     "ConsoleLog not hooked; scripts run but nothing they "
+                     "report arrives (menus, alive, diag)");
   LOG_INFO("[HOMEJS] hooks RunScript=%d ConsoleLog=%d", run_hooked ? 1 : 0,
            log_hooked ? 1 : 0);
 }

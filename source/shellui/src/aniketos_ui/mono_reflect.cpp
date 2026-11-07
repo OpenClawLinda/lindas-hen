@@ -1,10 +1,18 @@
 #include "aniketos_ui/mono_reflect.hpp"
 
+#include "aniketos_ui/diag_lookup.hpp"
 #include "aniketos_ui/mono_property_cache.hpp"
 
 #include <cstring>
 
 namespace AniketosUI::Reflect {
+
+namespace Diag = X5Guard::Diag;
+namespace Lookup = AniketosUI::DiagLookup;
+
+/* Method and accessor lookups are noted in MonoPropertyCache (once per
+   target, after a resolve); the helpers below note theirs the same way:
+   First() keeps a repeated per-frame call to a hash, `what` is built once. */
 
 MonoMethod *MethodOf(MonoClass *klass, const char *name, int parameters) {
   /* Kept per class: the runtime compares the name with every method of every
@@ -13,17 +21,27 @@ MonoMethod *MethodOf(MonoClass *klass, const char *name, int parameters) {
 }
 
 MonoMethod *MethodOf(MonoObject *object, const char *name, int parameters) {
-  return object ? MethodOf(mono_object_get_class(object), name, parameters)
-                : nullptr;
+  if (!object) {
+    Lookup::NullTarget(Diag::Kind::Method, name, parameters);
+    return nullptr;
+  }
+  return MethodOf(mono_object_get_class(object), name, parameters);
 }
 
 MonoClassField *FindField(MonoObject *object, const char *name) {
-  if (!object)
+  if (!object) {
+    Lookup::NullTarget(Diag::Kind::Field, name, -1);
     return nullptr;
-  for (MonoClass *klass = mono_object_get_class(object); klass;
-       klass = mono_class_get_parent(klass))
+  }
+  MonoClass *own = mono_object_get_class(object);
+  for (MonoClass *klass = own; klass; klass = mono_class_get_parent(klass))
     if (MonoClassField *field = mono_class_get_field_from_name(klass, name))
       return field;
+  /* No hit note: a field read per frame would hash its name every call. */
+  if (Lookup::First(own, name, -1, Lookup::kMiss))
+    Diag::Note(Diag::Kind::Field,
+               Lookup::What(Lookup::ClassName(own), name, -1).c_str(), false,
+               "no field of that name on the class or a parent");
   return nullptr;
 }
 
@@ -33,7 +51,14 @@ MonoObject *FieldValue(MonoObject *object, const char *name) {
   if (!value_object)
     value_object = reinterpret_cast<decltype(value_object)>(
         libmono_symbol("mono_field_get_value_object"));
-  MonoClassField *field = value_object ? FindField(object, name) : nullptr;
+  if (!value_object) {
+    if (Lookup::First(nullptr, "mono_field_get_value_object", 0, Lookup::kMiss))
+      Diag::Note(Diag::Kind::Symbol, "libmono:mono_field_get_value_object",
+                 false, "not exported");
+    return nullptr;
+  }
+  /* A missing field is noted by FindField; a null value is not a miss. */
+  MonoClassField *field = FindField(object, name);
   return field ? value_object(mono_domain_get(), field, object) : nullptr;
 }
 
@@ -42,20 +67,36 @@ MonoClass *NestedClass(MonoClass *outer, const char *name) {
   if (!nested_types)
     nested_types = reinterpret_cast<decltype(nested_types)>(
         libmono_symbol("mono_class_get_nested_types"));
-  if (!outer || !nested_types)
+  if (!outer) {
+    Lookup::NullTarget(Diag::Kind::Class, name, -1);
     return nullptr;
+  }
   void *iter = nullptr;
-  while (MonoClass *inner = nested_types(outer, &iter))
-    if (!std::strcmp(mono_class_get_name(inner), name))
-      return inner;
+  if (nested_types)
+    while (MonoClass *inner = nested_types(outer, &iter))
+      if (!std::strcmp(mono_class_get_name(inner), name))
+        return inner;
+  if (Lookup::First(outer, name, -1, Lookup::kMiss))
+    Diag::Note(Diag::Kind::Class,
+               (Lookup::ClassName(outer) + "+" + name).c_str(), false,
+               nested_types ? "no nested class of that name"
+                            : "mono_class_get_nested_types not exported");
   return nullptr;
 }
 
 bool EnumValue(MonoClass *type, const char *member, int32_t *value) {
-  MonoClassField *field =
-      type ? mono_class_get_field_from_name(type, member) : nullptr;
-  if (!field)
+  if (!type) {
+    Lookup::NullTarget(Diag::Kind::Enum, member, -1);
     return false;
+  }
+  MonoClassField *field = mono_class_get_field_from_name(type, member);
+  if (!field) {
+    if (Lookup::First(type, member, -1, Lookup::kMiss))
+      Diag::Note(Diag::Kind::Enum,
+                 Lookup::What(Lookup::ClassName(type), member, -1).c_str(),
+                 false, "no member of that name");
+    return false;
+  }
   mono_field_static_get_value(mono_class_vtable(mono_domain_get(), type), field,
                               value);
   return true;
@@ -66,7 +107,12 @@ MonoImage *LoadedImage(const char *name) {
   if (!image_loaded)
     image_loaded = reinterpret_cast<decltype(image_loaded)>(
         libmono_symbol("mono_image_loaded"));
-  return image_loaded ? image_loaded(name) : nullptr;
+  MonoImage *image = image_loaded ? image_loaded(name) : nullptr;
+  /* Not noted per miss: callers poll this until the system loads the image
+     late, so a miss is not yet a failure. The first hit is noted. */
+  if (image && Lookup::First(nullptr, name, 0, Lookup::kHit))
+    Diag::Note(Diag::Kind::Image, name, true);
+  return image;
 }
 
 bool Call(MonoObject *object, const char *name, int parameters,
@@ -101,8 +147,11 @@ void *Thunk(MonoClass *klass, const char *name, int parameters) {
 }
 
 void *Thunk(MonoObject *object, const char *name, int parameters) {
-  return object ? Thunk(mono_object_get_class(object), name, parameters)
-                : nullptr;
+  if (!object) {
+    Lookup::NullTarget(Diag::Kind::Method, name, parameters);
+    return nullptr;
+  }
+  return Thunk(mono_object_get_class(object), name, parameters);
 }
 
 float FloatProperty(MonoObject *object, const char *getter) {

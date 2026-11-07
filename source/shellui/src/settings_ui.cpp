@@ -5,6 +5,7 @@
 
 #include "hooked_funcs.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 #include <onion/platform.h>
 #include <onion/ready.h>
 #include <onion/log_settings.hpp>
@@ -45,6 +46,8 @@ bool LoadSettings()
   const onion_log_level effective = onion::apply_log_settings(s);
   if (!from_file) {
     LOG_ERROR("config.ini missing; using defaults");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::File, "config.ini", false,
+                        "defaults used", "Settings");
   } else {
     LOG_DEBUG("Loaded settings from %s", onion::settings_last_loaded_path());
   }

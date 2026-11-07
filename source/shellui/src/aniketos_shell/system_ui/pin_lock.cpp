@@ -6,6 +6,7 @@
 #include "hooked_funcs.hpp"
 #include "toolbox_i18n.hpp"
 #include "toolbox_navigation.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 #include <onion/fs.h>
@@ -81,6 +82,7 @@ bool locked() {
 }
 
 void open_step() {
+  X5Guard::Diag::Scope scope("PinLock");
   SystemDialogs::PromptOptions options;
   options.title = tr("pin.group");
   options.message = tr(s_goal == Goal::Unlock     ? "pin.ask.unlock"
@@ -94,6 +96,7 @@ void open_step() {
   if (!SystemDialogs::ShowPrompt(options, &failure,
                                  SystemDialogs::FocusedScene(), &s_token)) {
     LOG_WARN("[PINLOCK] no prompt: %s", failure.c_str());
+    X5Guard::Diag::FeatureOff("PinLock", "PIN prompt not shown: " + failure);
     say("pin.prompt_failed");
     s_goal = Goal::None;
   }

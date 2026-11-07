@@ -1,10 +1,12 @@
 #include "icon_color_internal.hpp"
 
 #include "aniketos_theme/icon_color.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
 #include <cstring>
+#include <string>
 
 namespace AniketosTheme::IconColor {
 
@@ -165,10 +167,15 @@ bool hook_widget_attach(MonoClass *widget) {
 } // namespace
 
 void Install(MonoImage *pui) {
-  if (!pui)
+  namespace Diag = X5Guard::Diag;
+  Diag::Scope scope("IconColor");
+  if (!pui) {
+    Diag::FeatureOff("IconColor", "PUI image not loaded");
     return;
+  }
   if (!reflection_available()) {
     LOG_INFO("[ICONCOLOR] not found: mono table APIs unavailable");
+    Diag::FeatureOff("IconColor", "mono metadata/table exports unresolved");
     return;
   }
   MonoClass *widget = ui3_class(pui, "Widget");
@@ -185,6 +192,15 @@ void Install(MonoImage *pui) {
     if (derives_from(klass, image_box))
       add_color_setter(klass, "FilterColor", images);
   }
+  /* the setters are found by shape (a colour property), not by class name */
+  const std::string found = "TypeDef rows " + std::to_string(rows) +
+                            ", IconFilterColor setters " +
+                            std::to_string(buttons.size()) +
+                            ", ImageBox FilterColor setters " +
+                            std::to_string(images.size());
+  Diag::Note(Diag::Kind::Other, "PUI colour setters", !buttons.empty(), found);
+  if (buttons.empty() && images.empty())
+    Diag::FeatureOff("IconColor", "no colour setter in PUI: " + found);
   choose_image_filter(image_box, images);
   hook_button_setters(buttons);
   hook_image_setters(images);

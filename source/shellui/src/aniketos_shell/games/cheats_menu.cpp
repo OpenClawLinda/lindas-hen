@@ -11,6 +11,7 @@
 #include "hooked_funcs.hpp"
 #include "toolbox_i18n.hpp"
 #include "ps5/kernel.h"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -107,6 +108,10 @@ void set_intercept(bool on) {
     s_intercept_resolved = true;
     s_set_force_intercepted = reinterpret_cast<SetForceInterceptedFn>(
         find_pad_symbol("scePadSetForceIntercepted"));
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol,
+                        "libScePad: scePadSetForceIntercepted",
+                        s_set_force_intercepted != nullptr,
+                        "libScePad.sprx handle or symbol missing", "CheatsMenu");
   }
   if (on && s_intercept_unusable)
     return;
@@ -155,6 +160,8 @@ bool retain(MonoObject *object, void *) {
 MonoObject *make_font(int size, int weight) {
   MonoClass *klass =
       mono_class_from_name(pui_img, "Sce.PlayStation.PUI.UI2", "UIFont");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Sce.PlayStation.PUI.UI2.UIFont",
+                      klass != nullptr);
   MonoObject *boxed = klass ? New_Object(klass) : nullptr;
   if (!boxed || !mono_gchandle_new)
     return nullptr;
@@ -170,6 +177,9 @@ MonoObject *make_font(int size, int weight) {
 MonoObject *make_outline(Color color) {
   MonoClass *klass = mono_class_from_name(pui_img, "Sce.PlayStation.PUI.UI2",
                                           "TextShadowSettings");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.UI2.TextShadowSettings",
+                      klass != nullptr);
   MonoObject *shadow = klass ? New_Object(klass) : nullptr;
   if (!shadow)
     return nullptr;
@@ -450,9 +460,11 @@ uintptr_t focused_scene() {
 }
 
 void open_menu(CheatsList::List &&list) {
+  X5Guard::Diag::Scope scope("CheatsMenu");
   MonoObject *host = game_root();
   if (!host) {
     LOG_WARN("[CHEATSMENU] no Game layer root");
+    X5Guard::Diag::FeatureOff("CheatsMenu", "no Game layer root to draw in");
     return;
   }
   s_list = std::move(list);
@@ -464,6 +476,7 @@ void open_menu(CheatsList::List &&list) {
   std::fill(std::begin(s_trimming), std::end(s_trimming), kTrimEllipsis);
   if (!create_widgets(host)) {
     LOG_ERROR("[CHEATSMENU] could not build the menu");
+    X5Guard::Diag::FeatureOff("CheatsMenu", "UI2 menu widgets not built");
     destroy_widgets();
     return;
   }
@@ -553,8 +566,13 @@ bool open_native(int focus) {
 }
 
 void start_native(CheatsList::List &&list) {
+  X5Guard::Diag::Scope scope("CheatsMenu");
   s_list = std::move(list);
   if (!open_native(0)) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Other, "native cheats card", false,
+                        s_target == Target::NativeGame
+                            ? "not opened over the game; drawn menu instead"
+                            : "not opened over the scene");
     CheatsList::List drawn = std::move(s_list);
     s_list = {};
     Reflect::Release(s_native_scene);
@@ -769,6 +787,9 @@ bool Tick(bool toggle_requested, uint32_t buttons_down,
   if (s_intercepting && Input::IsIntercepted()) {
     LOG_ERROR("[CHEATSMENU] ShellUI's own pad reads are intercepted; "
               "giving the controller back to the game");
+    X5Guard::Diag::FeatureOff("CheatsMenu",
+                              "scePadSetForceIntercepted also blocks ShellUI's "
+                              "own pad reads; controller left to the game");
     set_intercept(false);
     s_intercept_unusable = true;
   }

@@ -3,7 +3,12 @@
 #include "onpress.hpp"
 #include "toolbox_i18n.hpp"
 #include <onion/notify_i18n.h>
+#include "x5guard/diag.hpp"
 #include <cstdlib>
+
+#ifndef ONION_REPORT_URL
+#define ONION_REPORT_URL ""
+#endif
 
 static OnPressResult id_start_opt(OnPressContext &ctx) {
   char *end = nullptr;
@@ -87,6 +92,56 @@ static OnPressResult id_x5guard_alerts(OnPressContext &ctx) {
     return OnPressResult::EarlyReturn;
   g_settings.x5guard_alerts = enabled;
   return OnPressResult::Handled;
+}
+
+/* Shown to players: the /data view of the report diag.cpp writes. */
+static constexpr const char *kDiagReportPath =
+    ONION_DIST_DATA_ROOT "/x5guard_diag.json";
+
+static OnPressResult id_x5guard_diag_write(OnPressContext &ctx) {
+  ctx.dirty = false;
+  if (X5Guard::Diag::WriteReport().empty())
+    notify("%s", toolbox_i18n::tr("x5guard.diag.write_failed"));
+  else
+    notify("%s", toolbox_i18n::format("x5guard.diag.written_fmt",
+                                      kDiagReportPath).c_str());
+  return OnPressResult::Consumed;
+}
+
+/* Util packs and sends it through the error report relay. */
+static OnPressResult id_x5guard_diag_send(OnPressContext &ctx) {
+  ctx.dirty = false;
+  if (!ONION_REPORT_URL[0]) {
+    notify("%s", toolbox_i18n::format("x5guard.diag.no_relay_fmt",
+                                      kDiagReportPath).c_str());
+    return OnPressResult::Consumed;
+  }
+  if (!g_settings.reports_send) {
+    /* The toggle's title is not in the catalog yet (English everywhere). */
+    notify("%s", toolbox_i18n::format("x5guard.diag.send_off_fmt",
+                                      toolbox_i18n::tr("group.debug"),
+                                      "Send error reports").c_str());
+    return OnPressResult::Consumed;
+  }
+  if (X5Guard::Diag::WriteReport().empty())
+    LOG_WARN("x5Guard report not rewritten; sending the last one");
+  std::string state;
+  if (!IPC_Client::getInstance(true).IPCSendCommand(
+          BREW_UTIL_SEND_X5GUARD_DIAG, state)) {
+    notify("%s", toolbox_i18n::tr("x5guard.diag.send_failed"));
+    return OnPressResult::Consumed;
+  }
+  const char *key = state == "queued" ? "x5guard.diag.sending"
+                    : state == "busy"  ? "x5guard.diag.busy"
+                    : state == "limit" ? "x5guard.diag.limit"
+                                       : nullptr;
+  if (key)
+    notify("%s", toolbox_i18n::tr(key));
+  else /* "off": config.ini changed under the Toolbox */
+    notify("%s", toolbox_i18n::format("x5guard.diag.send_off_fmt",
+                                      toolbox_i18n::tr("group.debug"),
+                                      "Send error reports").c_str());
+  return OnPressResult::Consumed;
 }
 
 static OnPressResult id_app_jailbreak_enabled(OnPressContext &ctx) {
@@ -248,6 +303,8 @@ static const OnPressExactEntry kExact[] = {
     {"id_debug_plugins", id_debug_plugins},
     {"id_x5guard_psn_blocker", id_x5guard_psn_blocker},
     {"id_x5guard_alerts", id_x5guard_alerts},
+    {"id_x5guard_diag_write", id_x5guard_diag_write},
+    {"id_x5guard_diag_send", id_x5guard_diag_send},
     {"id_custom_game_opts", id_custom_game_opts},
     {"id_ui_lang", id_ui_lang},
     {"id_rest_1", id_rest_1},

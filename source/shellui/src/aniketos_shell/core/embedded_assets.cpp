@@ -5,6 +5,7 @@
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "png_encode.hpp"
 #include "shellui_types.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 #include <onion/fs.h>
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <dirent.h>
 #include <fcntl.h>
@@ -46,6 +48,9 @@ extern const unsigned char home_background_edges_png_end[];
 }
 
 namespace {
+
+namespace Diag = X5Guard::Diag;
+constexpr const char *kComponent = "EmbeddedAssets";
 
 constexpr int kLogoSide = 128;
 /* Shorter than the Home reload's wait (option_change), which reads the icon. */
@@ -89,8 +94,14 @@ const char *written_path(EmbeddedImage &image) {
                 ONION_DIST_USER_DATA_ROOT, image.file);
   struct stat st {};
   if ((stat(candidate, &st) != 0 || static_cast<size_t>(st.st_size) != size) &&
-      !write_file(candidate, image.start, size))
+      !write_file(candidate, image.start, size)) {
+    Diag::Note(Diag::Kind::File, image.file, false,
+               "write to " + std::string(candidate) + " failed, errno " +
+                   std::to_string(errno),
+               kComponent);
     return image.path;
+  }
+  Diag::Note(Diag::Kind::File, image.file, true, std::string(), kComponent);
   std::snprintf(image.path, sizeof(image.path), "%s", candidate);
   return image.path;
 }
@@ -146,6 +157,10 @@ const char *coloured_logo() {
   if (write_file(candidate, png.data(), png.size())) {
     std::snprintf(path, sizeof(path), "%s", candidate);
     write_notification_logo(png.data(), png.size());
+  } else {
+    Diag::Note(Diag::Kind::File, ONION_LOGO_DIR, false,
+               "coloured logo not written, errno " + std::to_string(errno),
+               kComponent);
   }
   return path;
 }
@@ -190,15 +205,24 @@ const char *HenButtonGlyph() {
     bool found = false;
     const int fd = open(kIconSet, O_RDONLY);
     unsigned char head[RcoNames::kHeaderSize];
+    std::string evidence = fd < 0 ? "open failed, errno " + std::to_string(errno)
+                                  : "header unreadable";
     if (fd >= 0 && read(fd, head, sizeof(head)) == (ssize_t)sizeof(head)) {
       const size_t end = RcoNames::TableEnd(head, sizeof(head));
+      evidence = "name table end " + std::to_string(end);
       if (end && end <= (8u << 20)) {
         std::vector<unsigned char> names(end);
         found = pread(fd, names.data(), end, 0) == (ssize_t)end &&
                 RcoNames::Has(names.data(), end,
                               (std::string("iconid_") + kGlyph).c_str());
+        evidence += found ? "" : ", iconid_troubleshoot not in it";
+      } else {
+        evidence += ", out of range";
       }
     }
+    Diag::Note(Diag::Kind::File,
+               "Sce.PlayStation.PUI_UI3.rco:iconid_troubleshoot", found,
+               evidence, "HenButton");
     if (fd >= 0)
       close(fd);
     if (found)

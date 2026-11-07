@@ -4,6 +4,7 @@
 #include "aniketos_shell/hardware/shell_buzzer.hpp"
 #include "defs.h"
 #include "ps5/kernel.h"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -37,6 +38,7 @@ void *sceKernelIccSetDynamicLedDimSetting = nullptr;
 namespace ConsoleExports {
 
 void Resolve(pid_t pid) {
+  X5Guard::Diag::Scope scope("ConsoleExports");
   /* The runtime handle is not available in every ShellUI state; 0x2001 is the
      fixed dynlib handle of libkernel that the rest of start-up already relies
      on. Without the fallback none of these resolved and the buzzer and
@@ -52,6 +54,22 @@ void Resolve(pid_t pid) {
   KERNEL_DLSYM(libkernel, sceKernelIccIndicatorStandbyBoot);
   KERNEL_DLSYM(libkernel, sceKernelIccNotifyBootStatus);
   KERNEL_DLSYM(libkernel, sceKernelIccSetDynamicLedDimSetting);
+  const struct {
+    const char *name;
+    const void *address;
+  } resolved[] = {
+      {"sceKernelIccSetBuzzer", sceKernelIccSetBuzzer},
+      {"sceKernelIccSetBuzzerDimSetting", sceKernelIccSetBuzzerDimSetting},
+      {"sceKernelIccIndicatorBootDone", sceKernelIccIndicatorBootDone},
+      {"sceKernelIccIndicatorStandby", sceKernelIccIndicatorStandby},
+      {"sceKernelIccIndicatorStandbyBoot", sceKernelIccIndicatorStandbyBoot},
+      {"sceKernelIccNotifyBootStatus", sceKernelIccNotifyBootStatus},
+      {"sceKernelIccSetDynamicLedDimSetting",
+       sceKernelIccSetDynamicLedDimSetting},
+  };
+  for (const auto &symbol : resolved)
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol, symbol.name,
+                        symbol.address != nullptr, "libkernel");
 
   AniketosShell::Buzzer::Configure(sceKernelIccSetBuzzer,
                                    sceKernelIccSetBuzzerDimSetting);

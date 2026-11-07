@@ -1,3 +1,4 @@
+#include "x5guard/diag.hpp"
 #include "aniketos_ui/home_scene.hpp"
 
 #include "aniketos_theme/clock/shell_clock.hpp"
@@ -40,6 +41,8 @@ MonoObject *find_sub_scene(MonoObject *scene, int depth, Wanted wanted) {
     return nullptr;
   if (wanted(scene))
     return scene;
+  /* UI3 scenes have the list, UI2 ones may not: either is walked */
+  X5Guard::Diag::Probe optional_probe;
   MonoObject *list = scene_field(scene, "subSceneList");
   MonoObject *boxed = scene_call(list, "get_Count", 0, nullptr);
   const int32_t count =
@@ -62,6 +65,7 @@ void visit_scene(MonoObject *scene, int depth,
     if (!IsDisposed(root))
       visit(root, context);
   for (const char *list_name : {"subSceneList", "modalSceneList"}) {
+    X5Guard::Diag::Probe optional_probe; /* not every scene class has both */
     MonoObject *list = scene_field(scene, list_name);
     MonoObject *boxed = scene_call(list, "get_Count", 0, nullptr);
     const int32_t count =

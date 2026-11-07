@@ -1,9 +1,12 @@
 #include "aniketos_shell/hardware/firmware_version.hpp"
 
+#include "x5guard/diag.hpp"
+
 #include <ps5/kernel.h>
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 namespace AniketosShell::Firmware {
@@ -59,6 +62,23 @@ bool Read(OrbisKernelSwVersion &out) {
       valid_version(exported.version);
 
   const bool kernel_read = valid_version(kernel_version);
+  static std::once_flag noted;
+  std::call_once(noted, [&] {
+    namespace Diag = X5Guard::Diag;
+    char evidence[64];
+    std::snprintf(evidence, sizeof(evidence), "kernel 0x%08x, export %s",
+                  kernel_version,
+                  !sceKernelGetProsperoSystemSwVersion ? "unresolved"
+                  : export_read ? "valid" : "invalid");
+    Diag::Note(Diag::Kind::Other, "kernel_get_fw_version", kernel_read,
+               evidence, "FirmwareVersion");
+    Diag::Note(Diag::Kind::Symbol,
+               "libkernel:sceKernelGetProsperoSystemSwVersion", export_read,
+               evidence, "FirmwareVersion");
+    if (!kernel_read && !export_read)
+      Diag::FeatureOff("FirmwareVersion",
+                       std::string("no valid version number: ") + evidence);
+  });
   if (!kernel_read && !export_read)
     return false;
 

@@ -35,6 +35,15 @@ R"JS((function () {
   function log(message) {
     try { console.log('ANIKETOS x5guard psn ' + message); } catch (e) {}
   }
+  /* x5Guard diagnostics (diag_prelude_js.inc): every shape looked for in
+     this app, named "<app>: <shape>" */
+  var APP = cfg.app || 'app';
+  var diagApp = (globalThis.__aniketosDiag || function () {
+    var f = function () {};
+    f.summary = f;
+    return f;
+  })('PsnShield');
+  function diag(what, ok, detail) { diagApp(APP + ': ' + what, ok, detail); }
   function report(event, detail) {
     try { console.log('ANIKETOS:x5guard|' + event + '|' + detail); } catch (e) {}
   }
@@ -192,8 +201,38 @@ R"JS((function () {
       if (target[name] !== wrapped) log(name + ' could not be replaced');
     } catch (e) { log(name + ': ' + e); }
   }
+  /* The native modules the shield relies on and the methods it replaces;
+     NEED: the ones that must be there in this app, the rest are noted as
+     absent. A module that is there without its method is a miss. */
+  var NATIVE = [['VshNMPsnShellUISigninUtility', ['Open']],
+                ['VshNMApplicationLinkingPSModule',
+                 ['OpenURL', 'OpenURLArg', 'OpenTask']],
+                ['VshNMSystemModalDialogModule', ['Open']],
+                ['VshNMLoginMgrShellUI', ['OpenSystemModalDialog']],
+                ['VshNMLoginMgr', []],
+                ['VshNMSystemUpdaterModule', []],
+                ['VshNMSettingsSystem', ['CheckRnpsApps', 'UpdateRnpsApps']],
+                ['VshNMApplicationExitHandlerModule', ['ExitApp']]];
+  var NEED = ['VshNMPsnShellUISigninUtility', 'VshNMApplicationLinkingPSModule'];
+  if (APP === 'rnps-settings') NEED.push('VshNMSettingsSystem');
+  if (APP === 'rnps-system-modal-dialog' || APP === 'SystemModalDialog')
+    NEED.push('VshNMSystemUpdaterModule');
+  function checkNative(nm) {
+    for (var i = 0; i < NATIVE.length; i++) {
+      var name = NATIVE[i][0], methods = NATIVE[i][1], module = null;
+      try { module = nm && nm[name]; } catch (e) {}
+      var needed = NEED.indexOf(name) >= 0;
+      diag('NativeModules.' + name, !!module || !needed,
+           module ? '' : needed ? 'absent' : 'absent, not needed here');
+      for (var j = 0; module && j < methods.length; j++)
+        diag(name + '.' + methods[j], typeof module[methods[j]] === 'function',
+             typeof module[methods[j]] === 'function' ? ''
+                                                      : 'module there, no method');
+    }
+  }
   function patchNative(rn) {
     var nm = rn.NativeModules;
+    try { checkNative(nm); } catch (e) {}
     var signin = nm && nm.VshNMPsnShellUISigninUtility;
     if (signin && typeof signin.Open === 'function' &&
         !signin.Open.__x5guard) {
@@ -306,7 +345,10 @@ R"JS((function () {
       return;
     var dispatcher = o.Dispatcher;
     var add = dispatcher && dispatcher.addEventListener;
-    if (typeof add !== 'function' || add.__x5guard) return;
+    if (typeof add !== 'function' || add.__x5guard) {
+      if (!add) diag('Dispatcher', false, 'Dispatcher module, no addEventListener');
+      return;
+    }
     var wrapped = function (name, listener) {
       var args = Array.prototype.slice.apply(arguments);
       if (name === 'notification' && typeof listener === 'function') {
@@ -325,6 +367,9 @@ R"JS((function () {
     try { dispatcher.addEventListener = wrapped; } catch (e) {}
     log(dispatcher.addEventListener === wrapped ? 'notifications watched'
                                                 : 'notifications not watched');
+    diag('Dispatcher', dispatcher.addEventListener === wrapped,
+         dispatcher.addEventListener === wrapped
+             ? '' : 'addEventListener not replaceable');
   }
   function patchReactNative(rn) {
     if (A.patched) return;
@@ -353,6 +398,8 @@ R"JS((function () {
     never.__x5guard = true;
     try { o.hasUpdate = never; } catch (e) {}
     log(o.hasUpdate === never ? 'update check off' : 'update check kept');
+    diag('UpdateChecker', o.hasUpdate === never,
+         o.hasUpdate === never ? '' : 'hasUpdate not replaceable');
   }
   /* Settings' registry writes (setRegistry/saveRegistry of the module that
      also has getRegistry and fetchRegistry; entries {key|registryKey,
@@ -387,6 +434,7 @@ R"JS((function () {
       try { o[name] = wrapped; } catch (e) {}
     });
     log('automatic updates kept off');
+    diag('registry module', true, 'getRegistry, fetchRegistry');
   }
   /* The cards' ConnectionStatus draws its button only while its label is
      set: without one the not-signed-in card looks like the maintenance
@@ -404,6 +452,7 @@ R"JS((function () {
     wrapped.__x5guard = true;
     proto.render = wrapped;
     log('sign-in cards without button');
+    diag('ConnectionStatus', true, 'class with render');
   }
 
   /* ---- the guard banner, in the notification overlay ------------------ */
@@ -453,10 +502,13 @@ R"JS((function () {
         typeof own(o, 'jsxs') === 'function') {
       paintFactory(o, 'jsx');
       paintFactory(o, 'jsxs');
+      diag('banner paint', true, 'jsx runtime');
     }
     if (typeof own(o, 'createElement') === 'function' &&
-        typeof own(o, 'memo') === 'function')
+        typeof own(o, 'memo') === 'function') {
       paintFactory(o, 'createElement');
+      diag('banner paint', true, 'React.createElement');
+    }
   }
 
   /* ---- the modules, by shape ----------------------------------------- */
@@ -466,6 +518,7 @@ R"JS((function () {
       if (!A.rn && 'AppRegistry' in o && 'NativeModules' in o &&
           'I18nPS' in o) {
         A.rn = o;
+        diag('react-native', true, 'AppRegistry, NativeModules, I18nPS');
         patchReactNative(o);
       }
       patchDispatcher(o);
@@ -487,9 +540,13 @@ R"JS((function () {
         return result;
       };
     };
+    var count = 0;
     for (var id in factories)
-      if (typeof factories[id] === 'function')
+      if (typeof factories[id] === 'function') {
         factories[id] = wrap(factories[id]);
+        count++;
+      }
+    diag('module system', true, 'webpack require, ' + count + ' factories');
   }
   function release() {
     if (Function.prototype.call === hook) Function.prototype.call = originalCall;
@@ -506,7 +563,12 @@ R"JS((function () {
       if (!table || runtimes.indexOf(table) < 0) {
         if (table) {
           runtimes.push(table);
-          try { hookRequire(require); } catch (e) { log('hook failed: ' + e); }
+          try { hookRequire(require); } catch (e) {
+            log('hook failed: ' + e);
+            diag('module system', false, 'factory table not wrapped: ' + e);
+          }
+        } else {
+          diag('module system', true, 'bare require, modules seen as made');
         }
         var result = originalCall.apply(this, arguments);
         scan(module.exports);
@@ -520,4 +582,21 @@ R"JS((function () {
     return originalCall.apply(this, arguments);
   }
   Function.prototype.call = hook;
+  /* The shapes this app needs, by what it draws or starts; the pages
+     that come with a screen the user opens are listed, not counted. */
+  var needed = ['react-native', 'module system',
+                'VshNMPsnShellUISigninUtility.Open',
+                'VshNMApplicationLinkingPSModule.OpenURL'];
+  var later = [];
+  if (cfg.overlay) needed.push('Dispatcher', 'banner paint');
+  if (APP === 'rnps-settings') later.push('UpdateChecker', 'registry module');
+  if (APP === 'rnps-control-center') later.push('ConnectionStatus');
+  var named = function (list) {
+    for (var n = 0; n < list.length; n++) list[n] = APP + ': ' + list[n];
+    return list;
+  };
+  if (typeof setTimeout === 'function')
+    setTimeout(function () {
+      diagApp.summary(named(needed), named(later), APP + ': summary');
+    }, 8000);
 })();)JS"

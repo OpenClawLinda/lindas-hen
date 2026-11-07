@@ -2,6 +2,7 @@
 
 #include "aniketos_shell/system_ui/popup_menu.hpp"
 #include "system_dialogs_internal.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -193,8 +194,13 @@ bool show_native_menu(const std::vector<NativeMenuItem> &items,
   if (!menu)
     menu = create(ui3_class("PopupMenu"));
   MonoMethod *from_text = from_string_operator("MenuListButtonConfig");
-  if (!menu || !from_text)
+  if (!menu || !from_text) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                        "UI3.MenuListButtonConfig.op_Implicit(string)",
+                        from_text != nullptr,
+                        menu ? "" : "UI3.PopupMenu not made");
     return result.fail("popup menu classes not found");
+  }
   MonoObject *list = new_list_for(menu, "get_ContextItems");
   if (!list)
     return result.fail("cannot create the menu's row list");

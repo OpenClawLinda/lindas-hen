@@ -18,6 +18,7 @@
 #include "settings_page_refresh.hpp"
 
 #include "shellui_state.hpp"
+#include "x5guard/diag.hpp"
 #include <onion/platform.h>
 
 #include <string>
@@ -48,20 +49,27 @@ bool ensure_set_value_method() {
     return false;
   }
 
+  X5Guard::Diag::Scope scope("Toolbox");
   MonoClass *klass =
       mono_class_from_name(leg_img, UI3_dec.c_str(), "SettingElement");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Settings UI3 SettingElement",
+                      klass != nullptr);
   if (!klass) {
     sceKernelDebugOutText(0, "Failed to find class\n");
     return false;
   }
 
   MonoProperty *s_Property = mono_class_get_property_from_name(klass, "Value");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Field, "SettingElement.Value",
+                      s_Property != nullptr);
   if (!s_Property) {
     LOG_ERROR("Failed to find property");
     return false;
   }
 
   set_value_method = mono_property_get_set_method(s_Property);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "SettingElement.set_Value",
+                      set_value_method != nullptr);
   if (!set_value_method) {
     LOG_ERROR("Failed to find set method");
     return false;

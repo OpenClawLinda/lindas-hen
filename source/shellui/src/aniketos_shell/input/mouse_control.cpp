@@ -9,6 +9,7 @@
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "aniketos_ui/pui_primitives.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -63,23 +64,30 @@ bool s_game_had_focus = false; /* at the last read */
 
 void load_api() {
   s_api_tried = true;
+  X5Guard::Diag::Scope scope("MouseControl");
   uint32_t module = 0;
   if (kernel_dynlib_handle(getpid(), "libSceMouse.sprx", &module) != 0) {
     LOG_WARN("[MOUSE] libSceMouse is not loaded in ShellUI");
+    X5Guard::Diag::FeatureOff("MouseControl",
+                              "libSceMouse.sprx not loaded in ShellUI");
     return;
   }
   const auto find = [module](const char *name) {
     const intptr_t address = kernel_dynlib_dlsym(-1, module, name);
     if (address <= 0)
       LOG_WARN("[MOUSE] %s not found", name);
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol, name, address > 0,
+                        "libSceMouse.sprx");
     return address > 0 ? reinterpret_cast<void *>(address) : nullptr;
   };
   s_api.init = reinterpret_cast<decltype(s_api.init)>(find("sceMouseInit"));
   s_api.open = reinterpret_cast<decltype(s_api.open)>(find("sceMouseOpen"));
   s_api.read = reinterpret_cast<decltype(s_api.read)>(find("sceMouseRead"));
   s_api.close = reinterpret_cast<decltype(s_api.close)>(find("sceMouseClose"));
-  if (!s_api.init || !s_api.open || !s_api.read || !s_api.close)
+  if (!s_api.init || !s_api.open || !s_api.read || !s_api.close) {
+    X5Guard::Diag::FeatureOff("MouseControl", "libSceMouse calls missing");
     return;
+  }
   LOG_INFO("[MOUSE] library ready (init 0x%x)",
            static_cast<unsigned>(s_api.init()));
   s_api_ready = true;
@@ -194,10 +202,15 @@ MonoObject *overlay_root() {
 bool ensure_pointer() {
   if (!s_pui_tried) {
     s_pui_tried = true;
+    X5Guard::Diag::Scope scope("MouseControl");
     if (!Pui::Resolve(s_pui, getDLLimage("Sce.PlayStation.PUI.dll"),
                       already_held, nullptr) ||
-        !s_pui.image_box)
+        !s_pui.image_box) {
       LOG_WARN("[MOUSE] PUI image class not found");
+      X5Guard::Diag::FeatureOff("MouseControl",
+                                "PUI primitives (ImageBox) not resolved: no "
+                                "pointer drawn");
+    }
   }
   if (!s_pui.image_box)
     return false;

@@ -1,6 +1,7 @@
 #include "aniketos_shell/home/internet_switch.hpp"
 
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -34,6 +35,12 @@ bool internet_flag_key(int32_t *key) {
       registry ? mono_class_get_field_from_name(
                      registry, "SCE_REGMGR_ENT_KEY_NET_COMMON_net_flag")
                : nullptr;
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Field,
+                      "Sce.Vsh.Registry.SCE_REGMGR_ENT_KEY_NET_COMMON_net_flag",
+                      field != nullptr,
+                      !image      ? "Sce.Vsh.Registry.dll not loaded"
+                      : !registry ? "Sce.Vsh.Registry class missing"
+                                  : "");
   if (!field)
     return false;
   mono_field_static_get_value(mono_class_vtable(mono_domain_get(), registry),
@@ -44,8 +51,13 @@ bool internet_flag_key(int32_t *key) {
 } // namespace
 
 bool Read(bool *enabled) {
+  X5Guard::Diag::Scope scope("InternetSwitch");
   int32_t key = 0;
   MonoMethod *get = registry_method("SceRegMgrGetInt");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                      "ReactNative.SystemMonitor.SystemMonitorServer."
+                      "SceRegMgrGetInt/2",
+                      get != nullptr);
   if (!get || !internet_flag_key(&key))
     return false;
   int32_t value = 0;
@@ -60,8 +72,13 @@ bool Read(bool *enabled) {
 }
 
 bool Set(bool enabled) {
+  X5Guard::Diag::Scope scope("InternetSwitch");
   int32_t key = 0;
   MonoMethod *set = registry_method("SceRegMgrSetInt");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                      "ReactNative.SystemMonitor.SystemMonitorServer."
+                      "SceRegMgrSetInt/2",
+                      set != nullptr);
   if (!set || !internet_flag_key(&key))
     return false;
   int32_t value = enabled ? 1 : 0;
@@ -84,8 +101,12 @@ bool Set(bool enabled) {
         static_method("Sce.Vsh.ShellUI.Legacy.dll",
                       "Sce.Vsh.ShellUI.Settings.NetCtl", "NetCtrlWrapper",
                       name, 0);
-    if (!request)
+    if (!request) {
+      X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                          "Sce.Vsh.ShellUI.Settings.NetCtl.NetCtrlWrapper", false,
+                          name);
       continue;
+    }
     MonoObject *thrown = nullptr;
     MonoObject *answer = mono_runtime_invoke(request, nullptr, nullptr, &thrown);
     if (!thrown && answer)

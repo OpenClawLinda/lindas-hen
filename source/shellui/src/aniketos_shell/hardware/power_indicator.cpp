@@ -1,5 +1,7 @@
 #include "aniketos_shell/hardware/power_indicator.hpp"
 
+#include "x5guard/diag.hpp"
+
 #include <onion/log.h>
 
 #include <time.h>
@@ -83,6 +85,22 @@ void Configure(void *boot_done, void *standby, void *standby_boot,
   s_set_brightness = reinterpret_cast<SetBrightnessFn>(set_dynamic_led_dim_setting);
   s_notify_boot_status = reinterpret_cast<NotifyBootStatusFn>(notify_boot_status);
   s_orange_context_ready = false;
+  namespace Diag = X5Guard::Diag;
+  Diag::Scope scope("PowerIndicator");
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelIccIndicatorBootDone",
+             s_boot_done != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelIccIndicatorStandby",
+             s_standby != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelIccIndicatorStandbyBoot",
+             s_standby_boot != nullptr);
+  Diag::Note(Diag::Kind::Symbol,
+             "libkernel:sceKernelIccSetDynamicLedDimSetting",
+             s_set_brightness != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelIccNotifyBootStatus",
+             s_notify_boot_status != nullptr);
+  if (!s_boot_done && !s_standby && !s_standby_boot)
+    Diag::FeatureOff("PowerIndicator",
+                     "no sceKernelIccIndicator* preset exported by libkernel");
   LOG_INFO("[ANIKETOSHEN:INDICATOR] boot=%d standby=%d standby_boot=%d brightness=%d notify=%d",
            s_boot_done ? 1 : 0, s_standby ? 1 : 0, s_standby_boot ? 1 : 0,
            s_set_brightness ? 1 : 0, s_notify_boot_status ? 1 : 0);

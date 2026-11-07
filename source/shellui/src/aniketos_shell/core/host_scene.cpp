@@ -4,6 +4,7 @@
 #include "aniketos_ui/mono_property_cache.hpp"
 #include "aniketos_ui/mono_reflect.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/platform.h>
 
@@ -39,6 +40,7 @@ int32_t s_focus_shell_app = -1;
 
 void resolve_focus_layer() {
   using AniketosUI::Reflect::EnumValue;
+  X5Guard::Diag::Scope scope("FocusLayer");
   MonoImage *app_system = getDLLimage("Sce.Vsh.ShellUI.AppSystem.dll");
   MonoClass *manager =
       app_system ? mono_class_from_name(app_system, "Sce.Vsh.ShellUI.AppSystem",
@@ -48,6 +50,12 @@ void resolve_focus_layer() {
   s_focus_field =
       manager ? mono_class_get_field_from_name(manager, "s_curFocusLayer")
               : nullptr;
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.Vsh.ShellUI.AppSystem.LayerManager",
+                      manager != nullptr,
+                      app_system ? "" : "Sce.Vsh.ShellUI.AppSystem.dll not loaded");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Field,
+                      "LayerManager.s_curFocusLayer", s_focus_field != nullptr);
   MonoVTable *vtable =
       s_focus_field ? mono_class_vtable(mono_domain_get(), manager) : nullptr;
   const bool game = vtable && EnumValue(layers, "Game", &s_focus_game);
@@ -61,6 +69,10 @@ void resolve_focus_layer() {
     s_game_vtable = vtable;
   if (values)
     s_focus_vtable = vtable;
+  else
+    X5Guard::Diag::FeatureOff("FocusLayer",
+                              vtable ? "LayerManager.FocusLayer members missing"
+                                     : "LayerManager.s_curFocusLayer not readable");
 }
 
 void ensure_focus_resolved() {
@@ -74,6 +86,7 @@ void ensure_focus_resolved() {
 } // namespace
 
 bool HostScene::Initialize(MonoImage *app_system, MonoImage *pui) {
+  X5Guard::Diag::Scope scope("HostScene");
   app_system_ = app_system;
   pui_ = pui;
   if (!app_system_ || !pui_ || !Root_Domain) {
@@ -91,6 +104,15 @@ bool HostScene::Initialize(MonoImage *app_system, MonoImage *pui) {
                     ? mono_class_get_method_from_name(
                           layer_manager_, "FindContainerSceneByPath", 1)
                     : nullptr;
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.Vsh.ShellUI.AppSystem.LayerManager",
+                      layer_manager_ != nullptr);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Sce.PlayStation.PUI.UI2.Scene",
+                      scene_class_ != nullptr);
+  if (layer_manager_)
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                        "LayerManager.FindContainerSceneByPath/1",
+                        find_scene_ != nullptr);
   if (!layer_manager_ || !scene_class_ || !find_scene_) {
     LOG_ERROR("[ANIVSH:HOST] metadata missing layer=%p scene=%p find=%p",
               static_cast<void *>(layer_manager_),

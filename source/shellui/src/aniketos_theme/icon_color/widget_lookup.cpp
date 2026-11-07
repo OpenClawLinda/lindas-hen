@@ -1,3 +1,4 @@
+#include "x5guard/diag.hpp"
 #include "icon_color_internal.hpp"
 
 #include "aniketos_ui/home_scene.hpp"
@@ -113,6 +114,8 @@ const ClassFacts &class_facts(MonoClass *klass) {
 /* The URIs of what the widget shows: a row's or button's icon, an image's
    picture. */
 std::string picture_uris(MonoObject *object) {
+  /* tried on every kind of widget: one without these just has no picture */
+  X5Guard::Diag::Probe optional_probe;
   std::string uris = object_text(object, "IconUri");
   for (const char *property : {"Image", "IconImage"}) {
     if (MonoObject *asset = HomeScene::PropertyObject(object, property))

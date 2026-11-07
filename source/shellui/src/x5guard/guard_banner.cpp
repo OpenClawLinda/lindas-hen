@@ -1,9 +1,11 @@
 #include "x5guard/guard_banner.hpp"
+#include "x5guard/diag.hpp"
 
 #include "aniketos_ui/mono_reflect.hpp"
 #include "hooked_funcs.hpp"
 
 #include <atomic>
+#include <string>
 
 #include <onion/ipc_server.hpp>
 #include <onion/log.h>
@@ -31,29 +33,49 @@ constexpr const char *kItemType = "RemotePlay";
 constexpr int kDurationMs = 4000;
 
 SendById resolve_send() {
+  Diag::Scope scope("GuardBanner");
   uint32_t module = 0;
   if (kernel_dynlib_handle(getpid(), "libSceNotification.sprx", &module) != 0) {
     /* Not loaded in ShellUI yet: load it the way package_files.cpp does. */
     uint32_t kernel = 0;
-    if (kernel_dynlib_handle(getpid(), "libkernel_sys.sprx", &kernel) != 0 &&
-        kernel_dynlib_handle(getpid(), "libkernel.sprx", &kernel) != 0)
+    if (!Diag::Note(Diag::Kind::Symbol, "libkernel_sys|libkernel:handle",
+                    kernel_dynlib_handle(getpid(), "libkernel_sys.sprx",
+                                         &kernel) == 0 ||
+                        kernel_dynlib_handle(getpid(), "libkernel.sprx",
+                                             &kernel) == 0,
+                    "neither module handle found")) {
+      Diag::FeatureOff("GuardBanner", "libkernel handle not found");
       return nullptr;
+    }
     const intptr_t load_address =
         kernel_dynlib_dlsym(-1, kernel, "sceKernelLoadStartModule");
-    if (load_address <= 0)
+    if (!Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelLoadStartModule",
+                    load_address > 0)) {
+      Diag::FeatureOff("GuardBanner", "sceKernelLoadStartModule unresolved");
       return nullptr;
+    }
     const auto load = reinterpret_cast<int (*)(
         const char *, size_t, const void *, uint32_t, void *, int *)>(
         load_address);
     const int loaded = load("/system/common/lib/libSceNotification.sprx", 0,
                             nullptr, 0, nullptr, nullptr);
-    if (loaded <= 0)
+    if (!Diag::Note(Diag::Kind::Symbol, "libSceNotification.sprx:load",
+                    loaded > 0, "not loaded; LoadStartModule=" +
+                                    std::to_string(loaded))) {
+      Diag::FeatureOff("GuardBanner", "libSceNotification.sprx did not load (" +
+                                          std::to_string(loaded) + ")");
       return nullptr;
+    }
     module = static_cast<uint32_t>(loaded);
   }
   const intptr_t address =
       kernel_dynlib_dlsym(-1, module, "sceNotificationSendById");
-  return address > 0 ? reinterpret_cast<SendById>(address) : nullptr;
+  if (!Diag::Note(Diag::Kind::Symbol,
+                  "libSceNotification:sceNotificationSendById", address > 0)) {
+    Diag::FeatureOff("GuardBanner", "sceNotificationSendById unresolved");
+    return nullptr;
+  }
+  return reinterpret_cast<SendById>(address);
 }
 
 } // namespace

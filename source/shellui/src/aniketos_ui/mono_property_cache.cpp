@@ -1,5 +1,6 @@
 #include "aniketos_ui/mono_property_cache.hpp"
 
+#include "aniketos_ui/diag_lookup.hpp"
 #include "hooked_funcs.hpp"
 
 #include <atomic>
@@ -82,13 +83,62 @@ void *resolve_compiled(MonoClass *method, const char *, int) {
              : nullptr;
 }
 
+/* x5Guard: called after a resolve (never on a cache hit), so per-frame
+   callers pay nothing here once the answer is cached; a failure is not
+   cached, and DiagLookup::First keeps a repeated one to a hash and a probe. */
+void *note(MonoClass *klass, const char *name, int kind_id, void *value) {
+  namespace Diag = X5Guard::Diag;
+  namespace Lookup = AniketosUI::DiagLookup;
+  if (!Lookup::First(klass, name, kind_id, value ? Lookup::kHit : Lookup::kMiss))
+    return value;
+  if (kind_id == kCompiledKind) {
+    MonoMethod *method = reinterpret_cast<MonoMethod *>(klass);
+    const char *method_name =
+        mono_method_get_name ? mono_method_get_name(method) : nullptr;
+    Diag::Note(Diag::Kind::Method,
+               ("compile " + std::string(method_name ? method_name : "?")).c_str(),
+               value != nullptr, value ? "" : "mono_compile_method returned 0");
+    return value;
+  }
+  const std::string klass_name = Lookup::ClassName(klass);
+  if (kind_id >= kMethodKind) {
+    const int argc = kind_id - kMethodKind;
+    std::string detail;
+    if (!value) {
+      const std::string argcs = Lookup::ArgcsOf(klass, name, true);
+      detail = argcs.empty() ? "no method of that name on the class or a parent"
+                             : "method has argc " + argcs + " only";
+    }
+    Diag::Note(Diag::Kind::Method, Lookup::What(klass_name, name, argc).c_str(),
+               value != nullptr, detail);
+    return value;
+  }
+  const bool getter = static_cast<Kind>(kind_id) == Kind::GetThunk;
+  std::string detail;
+  if (!value)
+    detail = mono_class_get_property_from_name(klass, name)
+                 ? (getter ? "property found, no getter" : "property found, no setter")
+                 : "no property of that name";
+  Diag::Note(Diag::Kind::Field,
+             (Lookup::What(klass_name, name, -1) + (getter ? ":get" : ":set")).c_str(),
+             value != nullptr, detail);
+  return value;
+}
+
 void *cached(MonoClass *klass, const char *property, int kind_id,
              void *(*resolve)(MonoClass *, const char *, int)) {
-  if (!klass || !property)
+  if (!property)
     return nullptr;
+  if (!klass) {
+    AniketosUI::DiagLookup::NullTarget(
+        kind_id >= kMethodKind ? X5Guard::Diag::Kind::Method
+                               : X5Guard::Diag::Kind::Field,
+        property, kind_id >= kMethodKind ? kind_id - kMethodKind : -1);
+    return nullptr;
+  }
   const size_t length = std::strlen(property);
   if (length >= kNameCapacity)
-    return resolve(klass, property, kind_id);
+    return note(klass, property, kind_id, resolve(klass, property, kind_id));
 
   size_t index = hash_key(klass, property, kind_id) & (kSlots - 1);
   {
@@ -105,7 +155,7 @@ void *cached(MonoClass *klass, const char *property, int kind_id,
   /* Resolve outside the lock: the runtime takes its own locks, and a second
      thread resolving the same key simply stores the same answer. Failures
      are not cached, so a property that appears later is still found. */
-  void *value = resolve(klass, property, kind_id);
+  void *value = note(klass, property, kind_id, resolve(klass, property, kind_id));
   if (!value)
     return nullptr;
 

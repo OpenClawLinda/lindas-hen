@@ -9,6 +9,7 @@
 #include "aniketos_ui/mono_reflect.hpp"
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 #include <onion/fs.h>
@@ -472,6 +473,12 @@ FlockClasses flock_classes(MonoImage *pui) {
   found.element =
       mono_class_from_name(pui, "Sce.PlayStation.PUI.UI3", "SpriteListElement");
   found.unit = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI3", "SpriteUnit");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.UI3.SpriteListElement",
+                      found.element != nullptr);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.UI3.SpriteUnit",
+                      found.unit != nullptr);
   if (!found.element || !found.unit)
     return found;
   found.element_ctor = Reflect::DeclaredMethod(found.element, ".ctor", 2);
@@ -582,6 +589,9 @@ void build_sprites(MonoObject *layer, MonoClass *box_class, MonoMethod *append,
       flock = -1;
   if (flocks && !build_flocks(layer, classes, members)) {
     LOG_ERROR("[PARTICLES] sprite lists unavailable: widgets instead");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Other, "UI3 sprite lists", false,
+                        "SpriteListElement/SpriteUnit members incomplete, "
+                        "widgets instead");
     for (Flock &flock : s_flocks)
       Reflect::Release(flock.element); /* the layer's Elements still draw them */
     s_flocks.clear();
@@ -657,6 +667,15 @@ bool build(MonoObject *root) {
       pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI", "ImageAsset")
           : nullptr;
   MonoMethod *asset_ctor = find_asset_ctor(asset_class);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Sce.PlayStation.PUI.UI3.Widget",
+                      widget_class != nullptr);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.UI3.ImageBox", box_class != nullptr);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                      "Sce.PlayStation.PUI.ImageAsset..ctor(string)",
+                      asset_ctor != nullptr,
+                      asset_class ? "class found, no string ctor"
+                                  : "ImageAsset class missing");
   if (!widget_class || !box_class || !asset_ctor ||
       !mono_class_get_method_from_name(widget_class, ".ctor", 0) ||
       !mono_class_get_method_from_name(box_class, ".ctor", 0)) {
@@ -675,6 +694,8 @@ bool build(MonoObject *root) {
 
   MonoClass *transform_class =
       mono_class_from_name(pui, "Sce.PlayStation.PUI", "Transform");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Sce.PlayStation.PUI.Transform",
+                      transform_class != nullptr, "particles do not turn");
   s_set_angle = transform_class
                     ? Reflect::MethodOf(transform_class, "set_AngleZ", 1)
                     : nullptr;
@@ -985,10 +1006,14 @@ void Tick() {
         s_failures = 0;
       if (s_failures >= 3)
         return;
+      X5Guard::Diag::Scope scope("HomeParticles");
       if (!build(root)) {
         teardown();
         failed_style = current_style();
-        ++s_failures;
+        if (++s_failures == 3)
+          X5Guard::Diag::FeatureOff("HomeParticles",
+                                    "build failed 3 times for style " +
+                                        std::to_string(failed_style));
         return;
       }
       layer = Reflect::Target(s_layer);

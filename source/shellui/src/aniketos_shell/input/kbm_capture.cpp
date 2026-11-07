@@ -6,6 +6,7 @@
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/kbm_engine.hpp>
 #include <onion/log.h>
@@ -51,6 +52,7 @@ MonoClass *class_named(MonoImage *image, const char *name) {
   MonoClass *klass = mono_class_from_name(image, kSpace, name);
   if (!klass)
     LOG_WARN("[KBM-CAPTURE] %s not found", name);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, name, klass != nullptr, kSpace);
   return klass;
 }
 
@@ -58,6 +60,9 @@ MonoClass *class_named(MonoImage *image, const char *name) {
 int offset_of(MonoClass *klass, const char *first, const char *name) {
   MonoClassField *base = mono_class_get_field_from_name(klass, first);
   MonoClassField *field = mono_class_get_field_from_name(klass, name);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Field, name, base && field,
+                      std::string(mono_class_get_name(klass)) +
+                          (base ? "" : ", base field missing"));
   if (!base || !field) {
     LOG_WARN("[KBM-CAPTURE] field %s not found", name);
     return -1;
@@ -77,6 +82,10 @@ void *internal_call(MonoClass *klass, const char *name, int parameters) {
   void *native = method && lookup ? lookup(method) : nullptr;
   if (!native)
     LOG_WARN("[KBM-CAPTURE] %s not found", name);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, name, native != nullptr,
+                      !method   ? "method missing"
+                      : !lookup ? "mono_lookup_internal_call missing"
+                                : "no internal call bound");
   return native;
 }
 
@@ -85,11 +94,14 @@ void load_api() {
   if (!image)
     return; /* PUI loads it with the first text field: tried again later */
   s_api_tried = true;
+  X5Guard::Diag::Scope scope("KbmCapture");
   MonoClass *controller = class_named(image, "ImeKbController");
   MonoClass *param = class_named(image, "ImeKeyboardParamInternal");
   MonoClass *event = class_named(image, "ImeEventNative");
-  if (!controller || !param || !event)
+  if (!controller || !param || !event) {
+    X5Guard::Diag::FeatureOff("KbmCapture", "IME keyboard classes missing");
     return;
+  }
   s_api.open = reinterpret_cast<decltype(s_api.open)>(
       internal_call(controller, "KbdOpenNative", 2));
   s_api.get_event = reinterpret_cast<decltype(s_api.get_event)>(
@@ -111,6 +123,9 @@ void load_api() {
            "%d/%d/%d)",
            s_api_ready ? 1 : 0, s_api.user, s_api.option, s_api.identifier,
            s_api.id, s_api.keycode, s_api.status);
+  if (!s_api_ready)
+    X5Guard::Diag::FeatureOff("KbmCapture",
+                              "keyboard internal calls or field offsets missing");
 }
 
 template <typename T> void put(uint8_t *buffer, int offset, T value) {

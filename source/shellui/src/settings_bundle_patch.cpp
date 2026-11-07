@@ -13,6 +13,7 @@ General Public License for more details. */
 #include "settings_bundle_patch.hpp"
 
 #include "defs.h"
+#include "x5guard/diag.hpp"
 #include <onion/debug_settings_route_policy.hpp>
 #include <onion/platform.h>
 #include <sha1.hpp>
@@ -268,7 +269,11 @@ void patch_settings_bundle(unsigned char *buffer, int size) {
   BundleView legacy = {};
   if (locate_legacy_payload(buffer, static_cast<size_t>(size), &legacy)) {
     const LegacySettingsProfile *profile = find_legacy_profile(legacy);
-    if (!profile) {
+    if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern,
+                             "legacy Settings bundle profile",
+                             profile != nullptr,
+                             "no profile matches this Settings bundle",
+                             "SettingsPatch")) {
       return;
     }
     const int label_count = apply_equal_length_patch(

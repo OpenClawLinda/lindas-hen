@@ -26,6 +26,7 @@ extern MonoObject* font;
 extern OverlayLayout g_overlay_layout;
 extern onion::Settings g_settings;
 #include "shellui_state.hpp"
+#include "x5guard/diag.hpp"
 void RemoveGameWidget(RemoveWidget widget);
 bool CreateGameWidget(CreateWidget widget);
 MonoObject* CreateLabel(const char* name, float x, float y, const char* text, MonoObject* fontObj, int horzAlign, int vertAlign, float r, float g, float b, float a);
@@ -227,15 +228,19 @@ void set_label_layout(const char *widget_name, float margin_left,
     Set(panel_cls, cell, "Height", g_overlay_layout.bar_h);
   }
 
-  Set(label_cls, label, "PositionType", 1);
-  Set(label_cls, label, "MarginLeft", 0.0f);
-  Set(label_cls, label, "MarginTop", margin_top);
+  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+    Set(label_cls, label, "PositionType", 1); }
+  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+    Set(label_cls, label, "MarginLeft", 0.0f); }
+  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+    Set(label_cls, label, "MarginTop", margin_top); }
   Set(label_cls, label, "Width", width);
   Set(label_cls, label, "HorizontalAlignment", 0);
   Set(label_cls, label, "VerticalAlignment", 0);
   Set(label_cls, label, "FitWidthToText", false);
   Set(label_cls, label, "FitHeightToText", true);
-  Set(label_cls, label, "NumberOfLines", 1);
+  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+    Set(label_cls, label, "NumberOfLines", 1); }
 }
 
 struct PlacedLabel {
@@ -476,6 +481,7 @@ void discover_idle_thread_ids(unsigned int idle_tid[kCpuCores]) {
 }
 
 bool init_overlay_once(unsigned int idle_tid[kCpuCores]) {
+  X5Guard::Diag::Scope scope("Overlay");
   rootWidget = Get_Property<MonoObject*>(pui_img, "Sce.PlayStation.PUI.UI2", "Scene",
                                          Game, "RootWidget");
   if (!rootWidget)

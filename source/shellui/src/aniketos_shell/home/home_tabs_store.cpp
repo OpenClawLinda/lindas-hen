@@ -11,6 +11,7 @@
 #include "hooked_funcs.hpp"
 #include "onion_cjson.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 #include <onion/distribution.h>
@@ -422,6 +423,8 @@ void registry_get_hook(MonoObject *module, MonoObject *param,
       if (resolve(promise, "{\"rev\":" + std::to_string(revision) + "}"))
         return;
       LOG_WARN("[HOMETABS] could not answer the script");
+      X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "Promise.Resolve/1",
+                          false, "no Resolve/1 or it threw", "HomeTabs");
     }
   }
   if (s_registry_get_original)
@@ -867,6 +870,7 @@ bool IsTabName(const std::string &text) {
 }
 
 void Install() {
+  X5Guard::Diag::Scope scope("HomeTabs");
   {
     std::lock_guard<std::mutex> lock(s_mutex);
     load_locked();
@@ -878,6 +882,10 @@ void Install() {
       image ? mono_class_from_name(image, "ReactNative.Modules.Vsh",
                                    "RegistryModule")
             : nullptr;
+  if (image)
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                        "ReactNative.Modules.Vsh.RegistryModule",
+                        klass != nullptr);
   const uint64_t address =
       klass ? Get_Address_of_Method(image, klass, "Get", 2) : 0;
   const bool hooked =
@@ -886,8 +894,13 @@ void Install() {
                     reinterpret_cast<void **>(&s_registry_get_original));
   LOG_INFO("[HOMETABS] registry hook target=0x%lx installed=%d",
            static_cast<unsigned long>(address), hooked ? 1 : 0);
-  if (!hooked)
+  if (!hooked) {
     s_registry_get_original = nullptr;
+    X5Guard::Diag::FeatureOff("HomeTabs",
+                              !image    ? "ReactNative.Modules.Vsh.dll not loaded"
+                              : address ? "RegistryModule.Get/2 not hooked"
+                                        : "RegistryModule.Get/2 not found");
+  }
 }
 
 bool Enabled() { return s_registry_get_original != nullptr; }

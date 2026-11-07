@@ -4,6 +4,7 @@
 #include "aniketos_theme/clock/shell_clock.hpp"
 #include "aniketos_ui/home_scene.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 #include <onion/fs.h>
@@ -30,6 +31,7 @@ int s_home_frames = 0;
 int s_attempts = 0;
 
 bool show() {
+  X5Guard::Diag::Scope scope("MigrationNotice");
   SystemDialogs::AlertOptions notice;
   notice.style = SystemDialogs::AlertStyle::Popup;
   notice.title = toolbox_i18n::tr("migration_notice.title");
@@ -65,8 +67,11 @@ void Tick() {
     s_home_frames = 0;
     if (show())
       s_state = State::Showing;
-    else if (++s_attempts >= 3)
+    else if (++s_attempts >= 3) {
       s_state = State::Done; /* this session; asked again next boot */
+      X5Guard::Diag::FeatureOff("MigrationNotice",
+                                "alert not shown after 3 attempts");
+    }
     break;
   }
   case State::Showing: {

@@ -2,6 +2,7 @@
 
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -96,6 +97,11 @@ MonoObject *new_update_progress_panel() {
       legacy_image ? mono_class_from_name(legacy_image, kUpdatePanelNamespace,
                                           kUpdatePanelClass)
                    : nullptr;
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, kUpdatePanelClass,
+                      klass != nullptr,
+                      legacy_image ? kUpdatePanelNamespace
+                                   : "legacy settings image not loaded",
+                      "ProgressPanel");
   MonoDomain *domain = current_domain();
   MonoObject *object =
       (klass && domain) ? mono_object_new(domain, klass) : nullptr;
@@ -189,6 +195,7 @@ bool Panel::attach(MonoObject *widget) {
   if (host.object == widget && panel.object)
     return true;
   release();
+  X5Guard::Diag::Scope scope("ProgressPanel");
   MonoObject *created = new_update_progress_panel();
   if (!created)
     return false;
@@ -198,10 +205,16 @@ bool Panel::attach(MonoObject *widget) {
     return false;
   }
   if (!append_panel(widget, created)) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                        "UI3.Widget.AppendChild(Widget)", false,
+                        "missing or threw");
     release();
     return false;
   }
   if (widget_children_count(created) < 5) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Other,
+                        "UpdateProgressPanel children", false,
+                        "fewer than 5 (title, phase, bar, percent, cancel)");
     release();
     return false;
   }

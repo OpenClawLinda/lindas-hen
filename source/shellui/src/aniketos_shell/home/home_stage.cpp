@@ -6,6 +6,7 @@
 #include "aniketos_ui/ui_color.hpp"
 #include "hooked_funcs.hpp"
 #include "shellui_types.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -226,6 +227,11 @@ MonoObject *stage() {
   if (!panel || !prepare_layer(panel, size, kStageName) ||
       !call(root, "AppendChild", 1, panel_arguments)) {
     LOG_ERROR("[HOMEVIDEO] no stage in the background layer");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Other,
+                        "BGLayerPlugin root: stage panel", false,
+                        panel ? "panel made, not prepared or appended"
+                              : "UI3.Panel not made",
+                        "HomeStage");
     s_stage_retry_at = frame_count + 600;
     return nullptr;
   }

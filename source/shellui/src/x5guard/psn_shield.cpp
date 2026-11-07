@@ -2,6 +2,7 @@
 
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 #include "x5guard/guard.hpp"
 #include "x5guard/guard_banner.hpp"
 
@@ -11,7 +12,10 @@
 
 namespace X5Guard::PsnShield {
 
-bool WantsApp(const std::string &app) {
+namespace {
+
+/* The entry of the list below that names the app, or null. */
+const char *app_key(const std::string &app) {
   /* The apps that draw a sign-in or update prompt or launch one; the store
      is "elysion", the rest are "rnps-..." (ShellUI's app list). */
   static const char *const kApps[] = {
@@ -25,9 +29,13 @@ bool WantsApp(const std::string &app) {
       "service-hub-psplus", "gaming-lounge", "loginmgr"};
   for (const char *name : kApps)
     if (app.find(name) != std::string::npos)
-      return true;
-  return false;
+      return name;
+  return nullptr;
 }
+
+} // namespace
+
+bool WantsApp(const std::string &app) { return app_key(app) != nullptr; }
 
 const char *InjectedScript() {
   static const char script[] =
@@ -39,8 +47,11 @@ const char *InjectedScript() {
 std::string ScriptConfig(const std::string &app) {
   /* the notification overlay also paints the guard banner's prefix red */
   const bool overlay = app.find("rnps-notification-overlay") != std::string::npos;
+  /* the app's short name (ASCII, from the list above) for the script's
+     diagnostics and the shapes it needs there */
+  const char *key = app_key(app);
   return std::string("globalThis.__x5guardPsn = {overlay: ") +
-         (overlay ? "true" : "false") + "};";
+         (overlay ? "true" : "false") + ", app: '" + (key ? key : "") + "'};";
 }
 
 /* The apps ShellUI starts with itself (the notification overlay above
@@ -65,6 +76,10 @@ void Tick() {
     return;
   LOG_INFO("[X5GUARD] reloading the notification overlay for the PSN shield");
   ReloadRNPSApp("NPXS40011");
+  /* asked for; the overlay's script reports its own shapes once it runs
+     (a reload method that was not found is noted where it is looked up) */
+  Diag::Note(Diag::Kind::Other, "reload NPXS40011 (notification overlay)",
+             true, std::string(), "PsnShield");
 }
 
 } // namespace X5Guard::PsnShield

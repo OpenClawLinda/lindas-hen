@@ -8,12 +8,14 @@
 #include <onion/distribution.h>
 #include <onion/fs.h>
 #include <onion/log.h>
+#include <onion/notify.h>
 #include <onion/ready.h>
 #include <onion/report.h>
 #include <onion/settings.hpp>
 #include <onion/version.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +23,7 @@
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
+#include <mutex>
 #include <pthread.h>
 #include <string>
 #include <sys/stat.h>
@@ -93,6 +96,36 @@ void report_with_tail(const char *kind, const char *intro, const char *label,
                            body.data());
 }
 
+/* x5Guard diagnostics, written by ShellUI (see x5guard/diag.hpp). */
+constexpr const char *kDiagReportPath = ONION_DIST_DATA_ROOT "/x5guard_diag.json";
+constexpr const char *kDiagLogPath = ONION_DIST_DATA_ROOT "/x5guard_diag.log";
+constexpr const char *kDiagKind = "x5guard-diag";
+/* The JSON leads (firmware, model, counts come first), the log fills the rest
+   of ONION_REPORT_MAX_BYTES. */
+constexpr size_t kDiagJsonBytes = 8000;
+constexpr size_t kDiagLogBytes = 3000;
+/* Sends the player may start by hand in one session. */
+constexpr int kMaxDiagSendsPerSession = 3;
+
+/* The start of the file at @path, up to @max_bytes, under a "== label =="
+   heading like onion_report_append_tail; a cut is marked. */
+void append_head(std::vector<char> &body, const char *label, const char *path,
+                 size_t max_bytes) {
+  const int fd = open(path, O_RDONLY | O_NOFOLLOW);
+  if (fd < 0)
+    return;
+  std::string text(max_bytes + 1, '\0');
+  const ssize_t got = read(fd, &text[0], text.size());
+  close(fd);
+  if (got <= 0)
+    return;
+  const bool cut = static_cast<size_t>(got) > max_bytes;
+  text.resize(cut ? max_bytes : static_cast<size_t>(got));
+  const size_t used = std::strlen(body.data());
+  std::snprintf(body.data() + used, body.size() - used, "== %s ==\n%s%s\n",
+                label, text.c_str(), cut ? "\n... (cut)" : "");
+}
+
 std::string url_host(const char *url) {
   const char *host = std::strstr(url, "://");
   if (!host)
@@ -131,6 +164,9 @@ std::vector<std::string> pending_reports() {
   std::sort(names.begin(), names.end()); /* oldest first: names start with the time */
   return names;
 }
+
+/* The boot sender and a send started from the Toolbox never overlap. */
+std::mutex g_send_lock;
 
 enum class SendResult { Sent, Dropped, Kept, Stop };
 
@@ -199,6 +235,7 @@ bool send_pending() {
     LOG_INFO("reports: sending is off ([reports] send=false)");
     return true;
   }
+  std::lock_guard<std::mutex> hold(g_send_lock);
   const std::vector<std::string> names = pending_reports();
   if (names.empty())
     return true;
@@ -221,6 +258,38 @@ bool send_pending() {
     sent += result == SendResult::Sent;
   }
   return true;
+}
+
+std::atomic<bool> g_diag_busy{false};
+std::atomic<int> g_diag_sends{0};
+
+/* Sends the newest x5Guard report now, before any older pending one. */
+void *diag_send_thread(void *) {
+  SendResult result = SendResult::Dropped;
+  {
+    std::lock_guard<std::mutex> hold(g_send_lock);
+    std::string newest;
+    const std::string suffix = std::string("-") + kDiagKind + ".txt";
+    for (const std::string &name : pending_reports())
+      if (name.size() > suffix.size() &&
+          name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+        newest = name; /* sorted oldest first */
+    if (!newest.empty()) {
+      const std::vector<std::string> users = local_user_names();
+      std::vector<const char *> words;
+      for (const std::string &user : users)
+        words.push_back(user.c_str());
+      words.push_back(nullptr);
+      Ps5HttpTransport http;
+      result = send_one(http, url_host(kReportUrl), newest, words);
+    }
+  }
+  /* Dropped: the boot sender sent it first (it was written just now). */
+  const bool sent = result == SendResult::Sent || result == SendResult::Dropped;
+  onion_notify(true, sent ? "notify.x5guard.diag.sent"
+                          : "notify.x5guard.diag.kept");
+  g_diag_busy = false;
+  return nullptr;
 }
 
 /* Autostart delays run up to 15 s a payload; this is far past any list. */
@@ -291,4 +360,35 @@ void report_sender_start() {
     pthread_detach(thread);
   else
     LOG_ERROR("report sender thread could not start");
+}
+
+const char *report_send_x5guard_diag() {
+  onion::Settings settings{};
+  (void)onion::settings_load(&settings);
+  if (!kReportUrl[0] || !settings.reports_send)
+    return "off";
+  if (g_diag_sends >= kMaxDiagSendsPerSession)
+    return "limit";
+  if (g_diag_busy.exchange(true))
+    return "busy";
+  std::vector<char> body(ONION_REPORT_MAX_BYTES, '\0');
+  std::snprintf(body.data(), body.size(),
+                "x5Guard diagnostics, sent from the Toolbox.\n");
+  append_head(body, "x5guard_diag.json", kDiagReportPath, kDiagJsonBytes);
+  onion_report_append_tail(body.data(), body.size(), "x5guard_diag.log",
+                           kDiagLogPath, kDiagLogBytes);
+  if (!onion_report_write(ONION_REPORT_DIR, kDiagKind, ONIONHEN_VERSION,
+                          body.data())) {
+    g_diag_busy = false;
+    return "failed";
+  }
+  ++g_diag_sends;
+  pthread_t thread = nullptr;
+  if (pthread_create(&thread, nullptr, diag_send_thread, nullptr) != 0) {
+    LOG_ERROR("x5Guard report thread could not start; kept for a later start");
+    g_diag_busy = false;
+    return "failed";
+  }
+  pthread_detach(thread);
+  return "queued";
 }

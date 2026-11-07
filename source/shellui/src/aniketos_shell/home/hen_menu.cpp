@@ -15,6 +15,7 @@
 #include "shellui_payload_state.hpp"
 #include "shellui_payloads.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 #include <onion/log.h>
@@ -154,6 +155,7 @@ std::vector<MenuEntry> build_rows() {
 }
 
 void open_menu(MonoObject *scene) {
+  X5Guard::Diag::Scope scope("HenMenu");
   /* The switch shows the flag as it is now. */
   bool internet = true;
   const bool internet_known = InternetSwitch::Read(&internet);
@@ -175,6 +177,8 @@ void open_menu(MonoObject *scene) {
     LOG_WARN("[HOMEMENU] %s", failure.c_str());
     /* Never leave the icon dead: fall back to what it always did. */
     LOG_WARN("[HOMEMENU] no menu; opening the Toolbox instead");
+    X5Guard::Diag::FeatureOff("HenMenu", "popup menu not shown (" + failure +
+                                             "), Toolbox opened instead");
     shellui_open_toolbox();
   }
 }

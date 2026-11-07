@@ -5,6 +5,7 @@
 #include "aniketos_ui/small_file.hpp"
 #include "hooked_funcs.hpp"
 #include "shellui_types.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/fs.h>
 #include <onion/log.h>
@@ -211,8 +212,13 @@ void set_option(MonoObject *options, MonoClass *player_class,
   if (field && Reflect::EnumValue(Reflect::NestedClass(player_class, type_name),
                                   member, &value))
     mono_field_set_value(options, field, &value);
-  else
+  else {
     LOG_WARN("[HOMEVIDEO] option %s=%s not set", field_name, member);
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Field,
+                        "VideoPlayer.CreateOptionParam option", false,
+                        std::string(field_name) + "=" + member +
+                            (field ? ": enum member missing" : ": no field"));
+  }
 }
 
 /* Silent by default, and then the system music keeps playing over it; with
@@ -249,6 +255,9 @@ bool build(MonoObject *root) {
   MonoClass *create_class =
       Reflect::NestedClass(player_class, "CreateOptionParam");
   MonoClass *play_class = Reflect::NestedClass(view_class, "PlayOptionParam");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Sce.Vsh.Video.VideoPlayer",
+                      player_class != nullptr,
+                      video_image ? "" : "Sce.Vsh.VideoPlayer.dll not loaded");
   if (!create_class || !play_class) {
     LOG_ERROR("[HOMEVIDEO] classes player=%d view=%d create=%d play=%d",
               player_class ? 1 : 0, view_class ? 1 : 0, create_class ? 1 : 0,
@@ -260,6 +269,8 @@ bool build(MonoObject *root) {
   MonoMethod *view_ctor = overload_of(view_class, ".ctor", 1, "PlayOptionParam");
   MonoClassField *uri_field =
       mono_class_get_field_from_name(create_class, "uri");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Field,
+                      "VideoPlayer.CreateOptionParam.uri", uri_field != nullptr);
   if (!player_ctor || !view_ctor || !uri_field) {
     LOG_ERROR("[HOMEVIDEO] members player_ctor=%d view_ctor=%d uri=%d",
               player_ctor ? 1 : 0, view_ctor ? 1 : 0, uri_field ? 1 : 0);
@@ -367,6 +378,8 @@ void fail(const char *why) {
   unlink(kPending);
   if (s_failures >= 5) {
     s_state = State::Failed;
+    X5Guard::Diag::FeatureOff("HomeVideo",
+                              std::string(why) + " (5 failures)");
     return;
   }
   s_state = State::Waiting;
@@ -577,12 +590,17 @@ void tick_playback() {
     if (pending_starts() >= 2) {
       LOG_ERROR("[HOMEVIDEO] the last start never finished; left off until "
                 "it is switched on again in the Shell Menu");
+      X5Guard::Diag::FeatureOff("HomeVideo",
+                                "the last start never finished (ShellUI "
+                                "restarted during it)");
       s_current = file;
       s_state = State::Off;
       return;
     }
     if (!start_server()) {
       LOG_ERROR("[HOMEVIDEO] the loopback server did not start");
+      X5Guard::Diag::FeatureOff("HomeVideo",
+                                "loopback video server did not start");
       s_current = file;
       s_state = State::Off;
       return;
@@ -599,6 +617,7 @@ void tick_playback() {
     if (!root || frame_count < s_retry_at || !stage_wanted())
       return;
     mark_pending();
+    X5Guard::Diag::Scope scope("HomeVideo");
     if (build(root)) {
       s_state = State::Playing;
       s_played_checks = 0;

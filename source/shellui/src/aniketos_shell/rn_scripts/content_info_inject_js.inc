@@ -31,6 +31,12 @@ R"JS((function () {
   function log(message) {
     try { console.log('ANIKETOS info ' + message); } catch (e) {}
   }
+  /* x5Guard diagnostics (diag_prelude_js.inc): every shape looked for */
+  var diag = (globalThis.__aniketosDiag || function () {
+    var f = function () {};
+    f.summary = f;
+    return f;
+  })('ContentInfo');
 
   /* ---- the modules we need, by shape --------------------------------- */
   /* A data property only: the modules that re-export others do it with
@@ -45,17 +51,23 @@ R"JS((function () {
     if (!o || (typeof o !== 'object' && typeof o !== 'function')) return;
     try {
       if (!A.React && typeof own(o, 'createElement') === 'function' &&
-          typeof own(o, 'cloneElement') === 'function' && own(o, 'Fragment'))
+          typeof own(o, 'cloneElement') === 'function' && own(o, 'Fragment')) {
         A.React = o;
+        diag('React', true, 'createElement, cloneElement, Fragment');
+      }
       var ops = own(o, 'AppInfoOperation');
       if (!A.ops && ops && typeof ops.getAppInfo === 'function' &&
           typeof ops.createAdapter === 'function' &&
-          typeof ops.deleteAdapter === 'function')
+          typeof ops.deleteAdapter === 'function') {
         A.ops = ops;
+        diag('AppInfoOperation', true, 'getAppInfo, createAdapter, deleteAdapter');
+      }
       if (!A.linking && typeof o.getInitialURL === 'function' &&
           typeof o.openURLArg === 'function' &&
-          typeof o.openTask === 'function')
+          typeof o.openTask === 'function') {
         A.linking = o;
+        diag('LinkingPS', true, 'getInitialURL, openURLArg, openTask');
+      }
     } catch (e) {}
   }
   var originalCall = Function.prototype.call;
@@ -70,9 +82,13 @@ R"JS((function () {
         return result;
       };
     };
+    var count = 0;
     for (var id in factories)
-      if (typeof factories[id] === 'function')
+      if (typeof factories[id] === 'function') {
         factories[id] = wrap(factories[id]);
+        count++;
+      }
+    diag('webpack require', true, count + ' module factories');
   }
   Function.prototype.call = function (thisArg, module, exports, require) {
     if (!hooked && arguments.length === 4 && typeof require === 'function' &&
@@ -80,7 +96,10 @@ R"JS((function () {
         exports === thisArg && require.m && require.c) {
       hooked = true;
       Function.prototype.call = originalCall;
-      try { hookRequire(require); } catch (e) { log('hook failed: ' + e); }
+      try { hookRequire(require); } catch (e) {
+        log('hook failed: ' + e);
+        diag('webpack require', false, 'factory table not wrapped: ' + e);
+      }
       var result = originalCall.call(this, thisArg, module, exports, require);
       scan(module.exports);
       return result;
@@ -94,6 +113,8 @@ R"JS((function () {
     var url = '';
     try { url = String(A.linking.initialURL || ''); } catch (e) {}
     var m = /[?&]titleId=([A-Za-z0-9]{9})(?:&|$)/.exec(url);
+    diag('LinkingPS.initialURL titleId', !!m,
+         m ? '' : url ? 'no titleId= in the initial URL' : 'no initial URL');
     if (m) S.titleId = m[1];
     else if (!S.warned) { S.warned = true; log('no title in ' + url); }
     return S.titleId;
@@ -186,21 +207,31 @@ R"JS((function () {
     S.asked = true;
     var ctx = null;
     try { ctx = A.ops.createAdapter({}).ctxId; } catch (e) { log('adapter: ' + e); }
+    diag('AppInfoOperation.createAdapter', typeof ctx === 'number',
+         typeof ctx === 'number' ? '' : 'answer without a numeric ctxId');
     if (typeof ctx !== 'number') { log('no adapter'); return; }
     var done = function () {
       try { A.ops.deleteAdapter(ctx); } catch (e) {}
     };
     var asked;
     try { asked = A.ops.getAppInfo(ctx, id, KEYS); }
-    catch (e) { done(); log('query: ' + e); return; }
+    catch (e) {
+      done();
+      log('query: ' + e);
+      diag('AppInfoOperation.getAppInfo', false, 'threw: ' + e);
+      return;
+    }
     asked.then(function (result) {
       done();
+      diag('AppInfoOperation.getAppInfo', !!(result && result.item),
+           result && result.item ? '' : 'answer without an item');
       S.rows = rowsOf((result && result.item) || {}, id);
       log(id + ': ' + S.rows.length + ' rows');
       redraw();
     }, function (e) {
       done();
       log('query failed: ' + e);
+      diag('AppInfoOperation.getAppInfo', false, 'rejected: ' + e);
     });
   }
 
@@ -221,8 +252,12 @@ R"JS((function () {
     if (!id) return;
     ask(id);
     var template = list[0];
-    if (!S.rows || !S.rows.length || !template ||
-        !template.firstLineLabel || !template.firstLineValue) return;
+    if (!S.rows || !S.rows.length) return;
+    var shaped = !!(template && template.firstLineLabel &&
+                    template.firstLineValue);
+    diag('infoList row', shaped,
+         shaped ? '' : 'first row without firstLineLabel, firstLineValue');
+    if (!shaped) return;
     Object.defineProperty(list, '__aniketosRows', { value: true });
     for (var i = 0; i < S.rows.length; i++) {
       var row = S.rows[i];
@@ -255,6 +290,8 @@ R"JS((function () {
       get: function () { return undefined; },
       set: function (value) {
         var owner = this;
+        diag('infoList', Array.isArray(value),
+             Array.isArray(value) ? '' : 'a component stored a non-array');
         var current = attach(value, owner);
         if (S.owners.indexOf(owner) < 0) S.owners.push(owner);
         try {
@@ -266,6 +303,17 @@ R"JS((function () {
         } catch (e) { log('store infoList: ' + e); }
       }
     });
-  } catch (e) { log('watch infoList: ' + e); }
+  } catch (e) {
+    log('watch infoList: ' + e);
+    diag('watch infoList', false, 'Object.prototype setter: ' + e);
+  }
+  /* the screen is drawn at once; the database answer and the rows follow */
+  if (typeof setTimeout === 'function')
+    setTimeout(function () {
+      diag.summary(['webpack require', 'React', 'AppInfoOperation',
+                    'LinkingPS', 'infoList'],
+                   ['LinkingPS.initialURL titleId',
+                    'AppInfoOperation.getAppInfo', 'infoList row']);
+    }, 8000);
   log('installed');
 })();)JS"

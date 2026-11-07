@@ -25,6 +25,7 @@ along with this program; see the file COPYING. If not, see
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
+#include "x5guard/diag.hpp"
 #include <sha1.hpp>
 
 #include <algorithm>
@@ -1156,8 +1157,10 @@ static bool top_nav_byte_patches(const HbcView &hbc,
 
 void install_homeui_top_nav_hooks(MonoImage *react_pui) {
 #if SHELLUI_HOMEUI_TOP_NAV_PATCH == 1
+  X5Guard::Diag::Scope scope("HomeTopNav");
   if (!react_pui) {
     LOG_ERROR("homeui_top_nav_patch: ReactNative.PUI image missing");
+    X5Guard::Diag::FeatureOff("HomeTopNav", "ReactNative.PUI image missing");
     return;
   }
 
@@ -1176,6 +1179,8 @@ void install_homeui_top_nav_hooks(MonoImage *react_pui) {
                             "ReactButtonShadowNode", "SetIconSource", 1);
   if (!set_icon_source) {
     LOG_ERROR("homeui_top_nav_patch: SetIconSource missing");
+    X5Guard::Diag::FeatureOff("HomeTopNav",
+                              "ReactButtonShadowNode.SetIconSource/1 not found");
     return;
   }
 
@@ -1186,6 +1191,9 @@ void install_homeui_top_nav_hooks(MonoImage *react_pui) {
   LOG_DEBUG(installed ? "homeui_top_nav_patch: SetIconSource hooked "
                           "(invertedIcon mirror for OnionHEN)"
                         : "homeui_top_nav_patch: SetIconSource detour failed");
+  if (!installed)
+    X5Guard::Diag::FeatureOff("HomeTopNav",
+                              "ReactButtonShadowNode.SetIconSource/1 not hooked");
 #else
   (void)react_pui;
 #endif
@@ -1233,6 +1241,8 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
 
   size_t hbc_file_length = 0;
   if (!read_hbc_file_length(hbc, &hbc_file_length)) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern, "HBC header", false,
+                        "invalid file length", "HomeTopNav");
 #if SHELL_DEBUG == 1
     LOG_ERROR("homeui_top_nav_patch: invalid HBC length at base+0x%llx",
                 (unsigned long long)hbc.base_offset);
@@ -1242,6 +1252,8 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
 
   uint32_t hbc_version = 0;
   if (!read_hbc_version(hbc, &hbc_version)) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern, "HBC header", false,
+                        "invalid version", "HomeTopNav");
 #if SHELL_DEBUG == 1
     LOG_ERROR("homeui_top_nav_patch: invalid HBC version at base+0x%llx",
                 (unsigned long long)hbc.base_offset);
@@ -1299,9 +1311,18 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
   bool top_nav_change = false;
   /* the patch names a fixed picture; a coloured logo or the system's
      toolbox icon is script_injector's */
+  const bool top_nav_wanted =
+      profile && !g_settings.logo_color_enabled && !*HenButtonGlyph();
   const bool top_nav_ready =
-      profile && !g_settings.logo_color_enabled && !*HenButtonGlyph() &&
+      top_nav_wanted &&
       top_nav_byte_patches(hbc, *profile, false, &top_nav_change);
+  if (top_nav_wanted)
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern, "HomeUI top-nav patch sites",
+                        top_nav_ready,
+                        std::string("profile '") + profile->name +
+                            "': a site holds an unknown shape; icon left to "
+                            "script_injector",
+                        "HomeTopNav");
   if (!top_nav_ready)
     homeui_note_top_nav_patched(false);
 

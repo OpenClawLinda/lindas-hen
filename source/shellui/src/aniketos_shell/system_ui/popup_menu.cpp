@@ -1,6 +1,7 @@
 #include "aniketos_shell/system_ui/popup_menu.hpp"
 
 #include "system_dialogs_internal.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 #include <onion/log.h>
@@ -107,8 +108,13 @@ MonoObject *make_row(const MenuEntry &entry, MonoMethod *from_text, bool top,
 bool fill_popup(MonoObject *menu, const std::vector<MenuEntry> &entries,
                 const std::string &header, Failure &result) {
   MonoMethod *from_text = from_string_operator("MenuListButtonConfig");
-  if (!menu || !from_text)
+  if (!menu || !from_text) {
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                        "UI3.MenuListButtonConfig.op_Implicit(string)",
+                        from_text != nullptr,
+                        menu ? "" : "UI3.PopupMenu not made");
     return result.fail("popup menu classes not found");
+  }
 
   /* The entry list is a List<IMenuListItemConfig>: make one of whatever type
      the ContextItems property is declared with. */
@@ -153,9 +159,17 @@ MonoObject *entry_config(int index) {
 } // namespace
 
 void Install(MonoImage *pui) {
-  if (!pui || s_notify_item_selected_original)
+  X5Guard::Diag::Scope scope("PopupMenu");
+  if (s_notify_item_selected_original)
     return;
+  if (!pui) {
+    X5Guard::Diag::FeatureOff("PopupMenu", "Sce.PlayStation.PUI image missing");
+    return;
+  }
   MonoClass *menu_base = mono_class_from_name(pui, kUi3, "PopupMenuBase");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.UI3.PopupMenuBase",
+                      menu_base != nullptr);
   const uint64_t address =
       menu_base ? Get_Address_of_Method(pui, menu_base, "NotifyItemSelected", 3)
                 : 0;
@@ -166,8 +180,14 @@ void Install(MonoImage *pui) {
                     reinterpret_cast<void **>(&s_notify_item_selected_original));
   LOG_INFO("[SYSDIALOG] popup menu selection hook target=0x%lx installed=%d",
            static_cast<unsigned long>(address), installed ? 1 : 0);
-  if (!installed)
+  if (!installed) {
     s_notify_item_selected_original = nullptr;
+    X5Guard::Diag::FeatureOff("PopupMenu",
+                              address ? "PopupMenuBase.NotifyItemSelected/3 "
+                                        "not hooked"
+                                      : "PopupMenuBase.NotifyItemSelected/3 "
+                                        "not found");
+  }
 }
 
 bool PopupMenuAvailable() { return s_notify_item_selected_original != nullptr; }

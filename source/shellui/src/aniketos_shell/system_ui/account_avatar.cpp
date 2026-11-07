@@ -7,6 +7,7 @@
 #include "aniketos_ui/mono_reflect.hpp"
 #include "aniketos_ui/small_file.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 #include <onion/distribution.h>
@@ -552,6 +553,13 @@ bool refresh_cache() {
                  : nullptr;
     if (method)
       resolved = true;
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                        "Sce.Vsh.ProfileCache.Utilities.RefreshCache/1",
+                        method != nullptr,
+                        !image      ? "Sce.Vsh.ProfileCache.dll not loaded"
+                        : !utilities ? "Utilities class missing"
+                                     : "",
+                        "AccountAvatar");
     LOG_INFO("[AVATAR] ProfileCache.Utilities.RefreshCache=%p",
              static_cast<void *>(method));
   }
@@ -568,11 +576,21 @@ bool refresh_cache() {
 } // namespace
 
 void Install(MonoImage *pui) {
-  if (!pui || s_box_original)
+  X5Guard::Diag::Scope scope("AccountAvatar");
+  if (s_box_original)
     return;
+  if (!pui) {
+    X5Guard::Diag::FeatureOff("AccountAvatar", "Sce.PlayStation.PUI image missing");
+    return;
+  }
   s_box_class = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI3", "ImageBox");
   s_options_class =
       mono_class_from_name(pui, "Sce.PlayStation.PUI", "ImageOptions");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.UI3.ImageBox", s_box_class != nullptr);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.PlayStation.PUI.ImageOptions",
+                      s_options_class != nullptr);
   const uint64_t address =
       s_box_class ? Get_Address_of_Method(pui, s_box_class, "LoadAsync", 4) : 0;
   const bool installed =
@@ -581,8 +599,13 @@ void Install(MonoImage *pui) {
                     reinterpret_cast<void **>(&s_box_original));
   LOG_INFO("[AVATAR] ImageBox.LoadAsync hook at 0x%lx installed=%d",
            static_cast<unsigned long>(address), installed ? 1 : 0);
-  if (!installed)
+  if (!installed) {
     s_box_original = nullptr;
+    X5Guard::Diag::FeatureOff("AccountAvatar",
+                              !address           ? "ImageBox.LoadAsync/4 not found"
+                              : !s_options_class ? "ImageOptions class missing"
+                                                 : "ImageBox.LoadAsync/4 not hooked");
+  }
 }
 
 const std::vector<std::string> &Files(bool rescan) {

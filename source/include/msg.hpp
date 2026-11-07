@@ -87,6 +87,9 @@ enum DaemonCommands : unsigned int {
   BREW_UTIL_UPDATE_DOWNLOAD = 0x8000021u,
   BREW_UTIL_UPDATE_STATUS = 0x8000022u,
   BREW_UTIL_UPDATE_CANCEL = 0x8000023u,
+  // Toolbox > x5Guard > Diagnostics > Send report: util packs the x5Guard
+  // diagnostics into an error report and sends it through the report relay.
+  BREW_UTIL_SEND_X5GUARD_DIAG = 0x8000024u,
 
   // Crit daemon plugin management. Payloads contain only validated plugin IDs;
   // filesystem paths never cross the IPC boundary.

@@ -1,3 +1,4 @@
+#include "x5guard/diag.hpp"
 #include "aniketos_ui/pui_primitives.hpp"
 
 #include "aniketos_ui/mono_reflect.hpp"
@@ -247,7 +248,8 @@ MonoObject *new_widget(const Runtime &runtime, MonoClass *klass, bool own) {
 
 void place(MonoClass *klass, MonoObject *widget, const char *name, float size) {
   Set(klass, widget, "Name", managed_string(name ? name : ""));
-  Set(klass, widget, "PositionType", 0);
+  { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+    Set(klass, widget, "PositionType", 0); }
   Set(klass, widget, "X", 0.0f);
   Set(klass, widget, "Y", 0.0f);
   Set(klass, widget, "Width", size);
@@ -272,7 +274,8 @@ MonoObject *CreatePanel(const Runtime &runtime, MonoObject *parent,
   // geometry-only roots), so opt out and reassert the supported transparent
   // UI2 background after parenting.
   if (runtime.widget)
-    Set(runtime.widget, panel, "FollowSkinBackgroundColor", false);
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set(runtime.widget, panel, "FollowSkinBackgroundColor", false); }
   SetColor(runtime.panel, panel, "BackgroundColor", {0, 0, 0, 0});
   return panel;
 }

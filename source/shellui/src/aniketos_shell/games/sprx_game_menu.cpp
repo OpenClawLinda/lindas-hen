@@ -6,6 +6,7 @@
 #include "hooked_funcs.hpp"
 #include "plugin_sprx_pages.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/ipc_client.hpp>
 #include <onion/log.h>
@@ -43,6 +44,7 @@ SystemDialogs::MenuEntry switch_row(std::string title, bool on) {
 }
 
 void open(const std::string &title) {
+  X5Guard::Diag::Scope scope("SprxGameMenu");
   s_config = pl::load_config(pages::kPluginFolderUser, title);
   s_plugins = pl::list(pages::kPluginFolderUser, title, s_config);
   const pl::Status status = pl::load_status(pages::kPluginFolderUser, title);
@@ -81,6 +83,7 @@ void open(const std::string &title) {
   if (!SystemDialogs::ShowPopupMenu(rows, tr("sprx.menu.title"), &failure,
                                     nullptr, /*stay_open=*/true)) {
     LOG_WARN("[SPRXMENU] menu: %s", failure.c_str());
+    X5Guard::Diag::FeatureOff("SprxGameMenu", "popup menu not shown: " + failure);
     return;
   }
   s_up = true;

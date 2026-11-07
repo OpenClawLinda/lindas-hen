@@ -6,6 +6,7 @@
 #include "aniketos_theme/tiles/space_switcher_labels.hpp"
 #include "aniketos_ui/pui_primitives.hpp"
 #include "clock_internal.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -590,8 +592,12 @@ void DebugDumpPuiImage(const char *path) {
 }
 
 void Install(MonoImage *pui) {
+  X5Guard::Diag::Scope scope("ShellClock");
   s_pui_image = pui;
   if (!pui || !mono_class_from_name) {
+    X5Guard::Diag::FeatureOff("ShellClock", !pui
+                                                ? "PUI image not loaded"
+                                                : "mono_class_from_name unresolved");
     LOG_WARN("[HOME-SPACES:NATIVE] UI3.Label.Text hook skipped pui=%p "
              "class_resolver=%d",
              static_cast<void *>(pui), mono_class_from_name ? 1 : 0);
@@ -652,6 +658,14 @@ void Install(MonoImage *pui) {
            static_cast<unsigned long>(native_update_address),
            native_update_hook_installed ? 1 : 0,
            reinterpret_cast<void *>(s_native_label_on_update_orig));
+  if (!hooked && !native_text_hook_installed && !native_update_hook_installed)
+    X5Guard::Diag::FeatureOff(
+        "ShellClock",
+        std::string("no UI3.Label hook installed (") +
+            (!native_label         ? "class Label not found"
+             : !native_text_setter ? "set_SpannableText/Text/OnUpdate missing"
+                                   : "detours failed") +
+            ")");
 }
 
 void Tick() {

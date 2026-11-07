@@ -25,6 +25,12 @@ R"JS((function () {
   function log(message) {
     try { console.log('ANIKETOS trophy ' + message); } catch (e) {}
   }
+  /* x5Guard diagnostics (diag_prelude_js.inc): every shape looked for */
+  var diag = (globalThis.__aniketosDiag || function () {
+    var f = function () {};
+    f.summary = f;
+    return f;
+  })('TrophyTools');
   function send(parts) {
     try { console.log('ANIKETOS:trophy|' + parts.join('|')); } catch (e) {}
   }
@@ -34,11 +40,22 @@ R"JS((function () {
     if (!o || (typeof o !== 'object' && typeof o !== 'function')) return;
     try {
       if (!A.React && typeof o.createElement === 'function' &&
-          typeof o.cloneElement === 'function' && o.Fragment) A.React = o;
-      if (!A.rn && 'AppRegistry' in o && 'Alert' in o) A.rn = o;
+          typeof o.cloneElement === 'function' && o.Fragment) {
+        A.React = o;
+        diag('React', true, 'createElement, cloneElement, Fragment');
+      }
+      if (!A.rn && 'AppRegistry' in o && 'Alert' in o) {
+        A.rn = o;
+        diag('react-native', true, 'AppRegistry, Alert');
+        diag('react-native.Alert.alert',
+             !!(o.Alert && typeof o.Alert.alert === 'function'),
+             'needed to confirm all-trophy changes');
+      }
       if (!A.accessor && o.TrophyAccessor &&
-          typeof o.TrophyAccessor.toTitleTypeAndInternalId === 'function')
+          typeof o.TrophyAccessor.toTitleTypeAndInternalId === 'function') {
         A.accessor = o.TrophyAccessor;
+        diag('TrophyAccessor', true, 'toTitleTypeAndInternalId');
+      }
     } catch (e) {}
   }
   var originalCall = Function.prototype.call;
@@ -53,9 +70,13 @@ R"JS((function () {
         return result;
       };
     };
+    var count = 0;
     for (var id in factories)
-      if (typeof factories[id] === 'function')
+      if (typeof factories[id] === 'function') {
         factories[id] = wrap(factories[id]);
+        count++;
+      }
+    diag('webpack require', true, count + ' module factories');
   }
   Function.prototype.call = function (thisArg, module, exports, require) {
     if (!hooked && arguments.length === 4 && typeof require === 'function' &&
@@ -63,7 +84,10 @@ R"JS((function () {
         exports === thisArg && require.m && require.c) {
       hooked = true;
       Function.prototype.call = originalCall;
-      try { hookRequire(require); } catch (e) { log('hook failed: ' + e); }
+      try { hookRequire(require); } catch (e) {
+        log('hook failed: ' + e);
+        diag('webpack require', false, 'factory table not wrapped: ' + e);
+      }
       var result = originalCall.call(this, thisArg, module, exports, require);
       scan(module.exports);
       return result;
@@ -164,6 +188,8 @@ R"JS((function () {
         if (element && element.type && element.props &&
             typeof element.props.onPress === 'function') template = element;
       }
+    diag('options menu entry', !!template,
+         template ? '' : lists.length + ' item lists, none with onPress');
     if (!template) return;
     var list = lists[0];
     var focused = typeof args[0] === 'function' ? args[0]() : args[0];
@@ -177,6 +203,7 @@ R"JS((function () {
   /* ---- the screens' menu builders ------------------------------------ */
   function wrapMake(make, owner) {
     if (typeof make !== 'function' || make.__aniketos) return make;
+    diag('makeOptionsMenuItems', true, 'a screen stored its menu builder');
     var wrapped = function () {
       var menu = make.apply(this, arguments);
       try {
@@ -189,6 +216,7 @@ R"JS((function () {
   }
   function wrapFactory(factory, owner) {
     if (typeof factory !== 'function' || factory.__aniketos) return factory;
+    diag('getMakeOptionsMenuItems', true, 'a screen stored its factory');
     var wrapped = function () {
       return wrapMake(factory.apply(this, arguments),
                       this && this.props ? this : owner);
@@ -209,9 +237,21 @@ R"JS((function () {
           } catch (e) { log('store ' + name + ': ' + e); }
         }
       });
-    } catch (e) { log('watch ' + name + ': ' + e); }
+    } catch (e) {
+      log('watch ' + name + ': ' + e);
+      diag('watch ' + name, false, 'Object.prototype setter: ' + e);
+    }
   }
   watch('makeOptionsMenuItems', wrapMake);
   watch('getMakeOptionsMenuItems', wrapFactory);
+  /* The screens' menu builders and the menu itself come with the screens
+     the user opens: listed, not counted. */
+  if (typeof setTimeout === 'function')
+    setTimeout(function () {
+      diag.summary(['webpack require', 'React', 'react-native',
+                    'TrophyAccessor'],
+                   ['getMakeOptionsMenuItems', 'makeOptionsMenuItems',
+                    'options menu entry']);
+    }, 8000);
   log('installed');
 })();)JS"

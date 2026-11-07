@@ -16,3 +16,10 @@
 
 void report_collect_previous_session();
 void report_sender_start();
+
+/* Toolbox > x5Guard > Diagnostics > Send report: packs x5guard_diag.json and
+   the end of x5guard_diag.log into an "x5guard-diag" report (scrubbed like
+   every report) and sends it in the background; a toast says how it went.
+   Returns at once: "queued", "off" (no report URL or [reports] send=false,
+   nothing written), "busy" (one is being sent) or "failed" (not written). */
+const char *report_send_x5guard_diag();

@@ -6,6 +6,7 @@
 #include "aniketos_ui/ui_color.hpp"
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 
@@ -403,11 +404,23 @@ bool Resolve() {
       !mono_class_get_method_from_name || !mono_class_get_field_from_name ||
       !mono_field_get_value)
     return false;
-  if (!s_image)
+  namespace Diag = X5Guard::Diag;
+  if (!s_image) {
     s_image = open_loaded_image();
+    /* Resolve is polled and the image may load late: a hit once, a miss
+       only after ten tries */
+    static int tries = 0;
+    if (s_image || ++tries == 10)
+      Diag::Note(Diag::Kind::Image, "Sce.Vsh.ShellUI.BGLayer.dll",
+                 s_image != nullptr,
+                 "mono_domain_assembly_open: not by path nor by name after "
+                 "10 tries",
+                 "ShellBackground");
+  }
   if (!s_image)
     return false;
   if (!s_plugin_class) {
+    Diag::Scope scope("ShellBackground");
     s_plugin_class = mono_class_from_name(s_image, kBgLayerNamespace,
                                           "BGLayerPlugin");
     s_get_instance = DeclaredMethod(s_plugin_class, "get_Instance", 0);
@@ -444,6 +457,21 @@ bool Resolve() {
             ? mono_class_get_field_from_name(s_plugin_class, "m_layer")
             : nullptr;
     install_transition_hook();
+    /* without the class this block runs on every poll: say it once */
+    static bool off_noted = false;
+    if (!off_noted && (!s_get_instance || !s_set_light ||
+                       !s_set_basemat_thunk || !s_layer_field)) {
+      off_noted = true;
+      Diag::FeatureOff(
+          "ShellBackground",
+          std::string("BGLayerPlugin members missing:") +
+              (s_plugin_class ? "" : " class") +
+              (s_get_instance ? "" : " get_Instance") +
+              (s_set_light ? "" : " SetThemedLightColor") +
+              (s_set_basemat ? "" : " SetThemedBackgroundBasematColor") +
+              (s_set_basemat && !s_set_basemat_thunk ? " basemat-compile" : "") +
+              (s_layer_field ? "" : " m_layer"));
+    }
   }
   if (!s_get_instance || !s_set_light || !s_set_basemat_thunk || !s_layer_field)
     return false;

@@ -4,6 +4,7 @@
 #include "hooked_funcs.hpp"
 #include "settings_page_update.hpp"
 #include "shellui_state.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/platform.h>
 #include <algorithm>
@@ -109,6 +110,28 @@ public:
         method("SettingList", "AddElement", 3) && method("ElementData", "Create", 1) &&
         method("SettingList", "set_Title", 1) && method("SettingList", "ResetHeader", 0) &&
         method("AttributeList", "set_Item", 2) && method("SettingElement", "set_Value", 1);
+  }
+
+  /* What ready() found missing, for the diagnostics report. */
+  std::string missing() const {
+    std::string out;
+    const auto need = [&out](bool found, const char *what) {
+      if (!found)
+        out += std::string(out.empty() ? "" : ", ") + what;
+    };
+    MonoClass *data = klass("ElementData");
+    need(data && mono_class_get_field_from_name &&
+             mono_class_get_field_from_name(data, "attributes"),
+         "ElementData.attributes");
+    need(string_overload("RemoveElement"), "SettingList.RemoveElement(string)");
+    need(string_overload("ResetElement"), "SettingList.ResetElement(string)");
+    need(method("SettingList", "AddElement", 3), "SettingList.AddElement/3");
+    need(method("ElementData", "Create", 1), "ElementData.Create/1");
+    need(method("SettingList", "set_Title", 1), "SettingList.set_Title/1");
+    need(method("SettingList", "ResetHeader", 0), "SettingList.ResetHeader/0");
+    need(method("AttributeList", "set_Item", 2), "AttributeList.set_Item/2");
+    need(method("SettingElement", "set_Value", 1), "SettingElement.set_Value/1");
+    return out;
   }
 
   bool set_title(const std::string &title) override {
@@ -218,6 +241,10 @@ std::string publish(const ps5ui::Node &model, PageSource source) {
   } else {
     LOG_WARN("settings_refresh: cannot register %s (hooks unavailable or unsupported model)",
              model.attrs.id.c_str());
+    if (!oSettingPageOnActivated || !oSettingListCleanup)
+      X5Guard::Diag::Note(X5Guard::Diag::Kind::Detour,
+                          "SettingPage.OnActivated / SettingList.Cleanup hooks",
+                          false, "live page refresh off", "SettingsRefresh");
   }
   return ps5ui::build_document(model);
 }
@@ -257,9 +284,14 @@ void refresh(MonoObject *page, const std::string &wanted_focus) {
   g_ui.active_plugin = bound->plugin;
   LegacyPageView view(page);
   ps5ui::Node next;
-  if (!view.ready() || !bound->content.source(next)) {
+  const bool api = view.ready();
+  if (!api || !bound->content.source(next)) {
     LOG_ERROR("settings_refresh: source or firmware API unavailable for %s",
               bound->content.model.attrs.id.c_str());
+    if (!api)
+      X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                          "Settings.CoreUI3 page refresh API", false,
+                          "missing: " + view.missing(), "SettingsRefresh");
     return;
   }
   Pinned focused(get(page, "SettingList", "GetFocusedItem"));

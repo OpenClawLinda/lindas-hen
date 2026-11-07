@@ -8,6 +8,7 @@
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
 #include "monodef.h"
+#include "x5guard/diag.hpp"
 
 #include <onion/platform.h>
 
@@ -82,6 +83,12 @@ bool toolbox_push_resource(const char *resource) {
   MonoString *xml = domain ? mono_string_new(domain, resource) : nullptr;
   if (!manager.instance || !manager.push || !xml) {
     LOG_ERROR("toolbox_navigation: failed to resolve UIManager.Push");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "Legacy UIManager.Push/3",
+                        false,
+                        !manager.instance ? "UIManager.Instance not resolved"
+                        : !manager.push   ? "Push/3 missing"
+                                          : "no domain for the resource string",
+                        "Toolbox");
     return false;
   }
 
@@ -102,6 +109,11 @@ bool toolbox_pop_page(void) {
   const UiManager manager = resolve_manager();
   if (!manager.instance || !manager.pop) {
     LOG_ERROR("toolbox_navigation: failed to resolve UIManager.Pop");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "Legacy UIManager.Pop/1",
+                        false,
+                        manager.instance ? "Pop/1 missing"
+                                         : "UIManager.Instance not resolved",
+                        "Toolbox");
     return false;
   }
 

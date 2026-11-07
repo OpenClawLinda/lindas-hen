@@ -4,6 +4,7 @@
 #include "aniketos_shell/hardware/memory_stats.hpp"
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "external_symbols.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 #include <onion/net.h>
@@ -420,6 +421,24 @@ bool Start() {
   bool expected = false;
   if (!s_started.compare_exchange_strong(expected, true))
     return true;
+  namespace Diag = X5Guard::Diag;
+  Diag::Scope scope("Telemetry");
+  /* resolved at start-up (prx.cpp); noted here, once, where they are used */
+  Diag::Note(Diag::Kind::Symbol, "libkernel_sys:sceKernelGetHwModelName",
+             sceKernelGetHwModelName != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel_sys:sceKernelGetHwSerialNumber",
+             sceKernelGetHwSerialNumber != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel_sys:sceKernelGetCpuFrequency",
+             sceKernelGetCpuFrequency != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel_sys:sceKernelGetCurrentFanDuty",
+             sceKernelGetCurrentFanDuty != nullptr);
+  Diag::Note(Diag::Kind::Symbol,
+             "libSceSystemService:sceShellCoreUtilGetFreeSizeOfUserPartition",
+             sceShellCoreUtilGetFreeSizeOfUserPartition != nullptr);
+  Diag::Note(Diag::Kind::Symbol,
+             "libSceSystemService:"
+             "sceShellCoreUtilGetEffectiveTotalSizeOfUserPartition",
+             sceShellCoreUtilGetEffectiveTotalSizeOfUserPartition != nullptr);
   /* Publish identity before the first one-second telemetry interval so the
    * information page never opens empty immediately after injection. */
   Snapshot initial{};
@@ -432,6 +451,7 @@ bool Start() {
   if (pthread_create(&thread, nullptr, worker, nullptr) != 0) {
     s_started.store(false, std::memory_order_release);
     LOG_ERROR("[ANIVSH:TELEMETRY] worker start failed");
+    Diag::FeatureOff("Telemetry", "worker thread not created (pthread_create)");
     return false;
   }
   pthread_detach(thread);

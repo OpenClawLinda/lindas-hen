@@ -5,6 +5,7 @@
 #include "aniketos_shell/home/title_info.hpp"
 #include "aniketos_ui/mono_reflect.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 #include <onion/log.h>
@@ -154,13 +155,19 @@ MonoString *build_where_hook(MonoObject *accessor, MonoObject *binds) {
 } // namespace
 
 void Install() {
+  X5Guard::Diag::Scope scope("HomeRows");
   if (s_build_where_original)
     return;
   MonoImage *db = getDLLimage("Sce.Vsh.Accessor.Db.dll");
-  if (!db)
+  if (!db) {
+    X5Guard::Diag::FeatureOff("HomeRows", "Sce.Vsh.Accessor.Db.dll not loaded");
     return;
+  }
   MonoClass *accessor =
       mono_class_from_name(db, "Sce.Vsh.Accessor.Db", "AppBrowseItemAccessor");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "Sce.Vsh.Accessor.Db.AppBrowseItemAccessor",
+                      accessor != nullptr);
   const uint64_t address =
       accessor ? Get_Address_of_Method(db, accessor, "BuildWhereClause", 1) : 0;
   const bool hooked =
@@ -169,8 +176,14 @@ void Install() {
                     reinterpret_cast<void **>(&s_build_where_original));
   LOG_INFO("[HOMETABS] query hook target=0x%lx installed=%d",
            static_cast<unsigned long>(address), hooked ? 1 : 0);
-  if (!hooked)
+  if (!hooked) {
     s_build_where_original = nullptr;
+    X5Guard::Diag::FeatureOff("HomeRows",
+                              address ? "AppBrowseItemAccessor.BuildWhereClause/1 "
+                                        "not hooked"
+                                      : "AppBrowseItemAccessor.BuildWhereClause/1 "
+                                        "not found");
+  }
 }
 
 bool Ready() { return s_build_where_original != nullptr; }

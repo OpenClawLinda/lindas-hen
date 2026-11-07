@@ -44,6 +44,8 @@
 #include "toolbox_route.hpp"
 #include "aniketos_shell/system_ui/pin_lock.hpp"
 #include "x5guard/guard.hpp"
+#include "x5guard/diag.hpp"
+#include "aniketos_shell/hardware/firmware_version.hpp"
 
 #include <onion/payload_identity.h>
 
@@ -929,6 +931,41 @@ void append_toolbox_network_group(ps5ui::Group& g) {
   }
 }
 
+/* Toolbox > x5Guard > Diagnostics: what the dynamic lookups found and missed
+   on this firmware, read when the Toolbox opens. */
+void append_toolbox_x5guard_diag_group(ps5ui::Group& g) {
+  OrbisKernelSwVersion firmware{};
+  const std::string fw = AniketosShell::Firmware::Read(firmware)
+                             ? AniketosShell::Firmware::Short(firmware)
+                             : std::string();
+  const std::string missing = X5Guard::Diag::MissingComponents();
+  const auto row = [](const char* key, const std::string& value) {
+    return std::string(toolbox_i18n::tr(key)) + ": " + value;
+  };
+  g.label("id_x5guard_diag_info", toolbox_i18n::tr("x5guard.diag.info"),
+          ps5ui::Style::Center)
+      .label("id_x5guard_diag_firmware",
+             row("x5guard.diag.firmware", fw.empty() ? "?" : fw))
+      .label("id_x5guard_diag_hits",
+             row("x5guard.diag.hits", std::to_string(X5Guard::Diag::Hits())))
+      .label("id_x5guard_diag_misses",
+             row("x5guard.diag.misses",
+                 std::to_string(X5Guard::Diag::Misses())))
+      .label("id_x5guard_diag_components",
+             row("x5guard.diag.components",
+                 missing.empty() ? toolbox_i18n::tr("x5guard.diag.none")
+                                 : missing))
+      .label("id_x5guard_diag_path",
+             row("x5guard.diag.report_path",
+                 ONION_DIST_DATA_ROOT "/x5guard_diag.json"))
+      .button("id_x5guard_diag_write", toolbox_i18n::tr("x5guard.diag.write"),
+              toolbox_i18n::tr("x5guard.diag.write.sub"), std::nullopt,
+              kIconDebug)
+      .button("id_x5guard_diag_send", toolbox_i18n::tr("x5guard.diag.send"),
+              toolbox_i18n::tr("x5guard.diag.send.sub"), std::nullopt,
+              kIconNetwork);
+}
+
 /* Counters are read when the Toolbox opens (the page is built then). */
 void append_toolbox_x5guard_group(ps5ui::Group& g) {
   const std::string last = X5Guard::LastBlocked();
@@ -947,7 +984,12 @@ void append_toolbox_x5guard_group(ps5ui::Group& g) {
       .label("id_x5guard_last_blocked",
              std::string(toolbox_i18n::tr("x5guard.last_blocked")) + ": " +
                  (last.empty() ? std::string(toolbox_i18n::tr("x5guard.none"))
-                               : last));
+                               : last))
+      .group(
+          "id_x5guard_diag", toolbox_i18n::tr("x5guard.diag.title"),
+          [](ps5ui::Group& d) { append_toolbox_x5guard_diag_group(d); },
+          toolbox_i18n::tr("x5guard.diag.sub"), kIconDebug,
+          "id_x5guard_diag_write");
 }
 
 void append_toolbox_display_group(ps5ui::Group& g) {

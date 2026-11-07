@@ -6,6 +6,7 @@
 #include "aniketos_ui/mono_property_cache.hpp"
 #include "aniketos_ui/mono_reflect.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 #include <onion/log.h>
@@ -277,10 +278,17 @@ void show_label() {
 } // namespace
 
 void Install(MonoImage *react_pui) {
-  if (!react_pui || s_dispatch_press_original)
+  X5Guard::Diag::Scope scope("ControlCenterEntry");
+  if (s_dispatch_press_original)
     return;
+  if (!react_pui) {
+    X5Guard::Diag::FeatureOff("ControlCenterEntry", "ReactPUI image missing");
+    return;
+  }
   MonoClass *press_event =
       mono_class_from_name(react_pui, "ReactNative.Views.View", "PressEvent");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "ReactNative.Views.View.PressEvent", press_event != nullptr);
   const uint64_t address =
       press_event ? Get_Address_of_Method(react_pui, press_event, "Dispatch", 1)
                   : 0;
@@ -291,8 +299,12 @@ void Install(MonoImage *react_pui) {
   LOG_INFO("[CCENTRY] press hook target=0x%lx installed=%d icon=%s",
            static_cast<unsigned long>(address), installed ? 1 : 0,
            AniketosIconPath());
-  if (!installed)
+  if (!installed) {
     s_dispatch_press_original = nullptr;
+    X5Guard::Diag::FeatureOff("ControlCenterEntry",
+                              address ? "PressEvent.Dispatch/1 not hooked"
+                                      : "PressEvent.Dispatch/1 not found");
+  }
 }
 
 void Tick() {

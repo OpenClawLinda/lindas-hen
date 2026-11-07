@@ -19,6 +19,7 @@
 #include "aniketos_shell/input/pad_reader.hpp"
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -122,6 +123,9 @@ bool validate_layout(int handle) {
   if (ret != 0) {
     LOG_ERROR("[Controller] layout probe failed ret=0x%08x",
               static_cast<unsigned>(ret));
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern,
+                        "ScePadControllerInformation layout", false,
+                        "layout probe call failed", "Controller");
     return false;
   }
   const int extent = written_extent(buffer);
@@ -129,6 +133,9 @@ bool validate_layout(int handle) {
     LOG_ERROR("[Controller] unexpected ScePadControllerInformation size %d "
               "(expected %d) — refusing to decode",
               extent, kInfoSize);
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern,
+                        "ScePadControllerInformation layout", false,
+                        "unexpected written size", "Controller");
     return false;
   }
 
@@ -136,6 +143,9 @@ bool validate_layout(int handle) {
   if (!plausible_touchpad(fields.width, fields.height, fields.density)) {
     LOG_ERROR("[Controller] implausible touchpad %ux%u — layout rejected",
               fields.width, fields.height);
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern,
+                        "ScePadControllerInformation layout", false,
+                        "implausible touchpad size", "Controller");
     return false;
   }
   if (buffer[kOffConnected] > 1 || buffer[kOffConnectedCount] > 16 ||
@@ -144,11 +154,17 @@ bool validate_layout(int handle) {
               "layout rejected",
               buffer[kOffConnected], buffer[kOffConnectedCount],
               fields.device_class);
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern,
+                        "ScePadControllerInformation layout", false,
+                        "implausible connected/count/class bytes", "Controller");
     return false;
   }
 
   LOG_INFO("[Controller] layout validated: %d bytes, touchpad %ux%u, class %u",
            extent, fields.width, fields.height, fields.device_class);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Pattern,
+                      "ScePadControllerInformation layout", true, std::string(),
+                      "Controller");
   return true;
 }
 
@@ -302,6 +318,7 @@ bool Start() {
   if (pthread_create(&thread, nullptr, worker, nullptr) != 0) {
     s_started.store(false, std::memory_order_release);
     LOG_ERROR("[Controller] worker start failed");
+    X5Guard::Diag::FeatureOff("Controller", "controller worker thread not created");
     return false;
   }
   pthread_detach(thread);

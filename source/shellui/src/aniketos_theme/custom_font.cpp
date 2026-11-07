@@ -6,6 +6,7 @@
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 #include <onion/settings.hpp>
@@ -19,6 +20,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <cerrno>
+#include <string>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -28,6 +31,7 @@
 namespace AniketosTheme::CustomFont {
 namespace {
 
+namespace Diag = X5Guard::Diag;
 using AniketosUI::MonotonicMs;
 using AniketosUI::Reflect::DeclaredMethod;
 
@@ -159,62 +163,108 @@ void find_names(const ModuleSegment &segment) {
 }
 
 /* Points libScePsm's sceKernelOpen import at open_hook: the slot is the word
-   in its data segments that holds libkernel's sceKernelOpen. */
-bool patch_import() {
+   in its data segments that holds libkernel's sceKernelOpen. On failure `why`
+   says which step missed. */
+bool patch_import(std::string &why) {
   using GetModuleInfoFn = int (*)(uint32_t handle, ModuleInfo *info);
   uint32_t kernel = 0, psm = 0;
-  if (kernel_dynlib_handle(getpid(), "libkernel_sys.sprx", &kernel) != 0 &&
-      kernel_dynlib_handle(getpid(), "libkernel.sprx", &kernel) != 0)
+  if (!Diag::Note(Diag::Kind::Symbol, "libkernel_sys|libkernel:handle",
+                  kernel_dynlib_handle(getpid(), "libkernel_sys.sprx",
+                                       &kernel) == 0 ||
+                      kernel_dynlib_handle(getpid(), "libkernel.sprx",
+                                           &kernel) == 0,
+                  "neither module handle found")) {
+    why = "libkernel handle not found";
     return false;
-  if (kernel_dynlib_handle(getpid(), "libScePsm.sprx", &psm) != 0 || !psm)
+  }
+  if (!Diag::Note(Diag::Kind::Symbol, "libScePsm.sprx:handle",
+                  kernel_dynlib_handle(getpid(), "libScePsm.sprx", &psm) == 0 &&
+                      psm,
+                  "libScePsm.sprx not loaded in ShellUI")) {
+    why = "libScePsm.sprx not loaded";
     return false;
+  }
   s_open = reinterpret_cast<OpenFn>(
       kernel_dynlib_dlsym(getpid(), kernel, "sceKernelOpen"));
   s_query = reinterpret_cast<QueryFn>(
       kernel_dynlib_dlsym(getpid(), kernel, "sceKernelQueryMemoryProtection"));
   const auto get_info = reinterpret_cast<GetModuleInfoFn>(
       kernel_dynlib_dlsym(getpid(), kernel, "sceKernelGetModuleInfo"));
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelOpen", s_open != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelQueryMemoryProtection",
+             s_query != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelGetModuleInfo",
+             get_info != nullptr);
   ModuleInfo info{};
   info.size = sizeof(info);
-  if (!s_open || !s_query || !get_info || get_info(psm, &info) != 0 ||
+  const int info_result = get_info ? get_info(psm, &info) : -1;
+  if (!s_open || !s_query || !get_info || info_result != 0 ||
       info.segment_count == 0 || info.segment_count > 4) {
     LOG_WARN("[FONT] libScePsm not described (open=%p info=%p count=%u)",
              reinterpret_cast<void *>(s_open),
              reinterpret_cast<void *>(get_info), info.segment_count);
+    if (get_info)
+      Diag::Note(Diag::Kind::Other, "libScePsm:module info", false,
+                 "sceKernelGetModuleInfo=" + std::to_string(info_result) +
+                     ", segments=" + std::to_string(info.segment_count));
+    why = "libkernel symbols or libScePsm module info missing";
     return false;
   }
   const uint64_t wanted = reinterpret_cast<uint64_t>(s_open);
+  /* evidence: how far the search got in each segment */
+  std::string evidence;
   for (uint32_t i = 0; i < info.segment_count; ++i) {
     const ModuleSegment &segment = info.segments[i];
     LOG_INFO("[FONT] libScePsm segment %u 0x%lx+0x%x prot=%d", i,
              static_cast<unsigned long>(segment.address), segment.size,
              segment.prot);
+    char line[96];
+    std::snprintf(line, sizeof(line), "seg%u size=0x%x prot=%d", i,
+                  segment.size, segment.prot);
+    evidence += (evidence.empty() ? "" : "; ") + std::string(line);
     /* code is execute-only: reading it faults */
-    if ((segment.prot & PROT_EXEC) || !(segment.prot & PROT_READ))
+    if ((segment.prot & PROT_EXEC) || !(segment.prot & PROT_READ)) {
+      evidence += " skipped";
       continue;
+    }
+    const int names_before = s_name_count;
     if (segment.prot & PROT_WRITE)
       find_names(segment);
+    evidence += " names=" + std::to_string(s_name_count - names_before);
     if (s_slot)
       continue;
     auto *words = reinterpret_cast<uint64_t *>(segment.address);
     for (uint32_t w = 0; w < segment.size / 8; ++w) {
       if (words[w] != wanted)
         continue;
-      if (!(segment.prot & PROT_WRITE) &&
+      const bool writable =
+          (segment.prot & PROT_WRITE) ||
           kernel_mprotect(getpid(), segment.address, segment.size,
-                          PROT_READ | PROT_WRITE) != 0) {
+                          PROT_READ | PROT_WRITE) == 0;
+      std::snprintf(line, sizeof(line), " slot at +0x%x", w * 8);
+      evidence += line;
+      if (!Diag::Note(Diag::Kind::Other, "libScePsm:import segment writable",
+                      writable,
+                      "kernel_mprotect RW failed on seg" + std::to_string(i))) {
         LOG_WARN("[FONT] import slot %p not writable",
                  static_cast<void *>(&words[w]));
+        why = "libScePsm import segment not writable";
         return false;
       }
       s_slot = &words[w];
       break;
     }
   }
+  Diag::Note(Diag::Kind::Pattern, "libScePsm:sceKernelOpen import slot",
+             s_slot != nullptr, evidence);
+  Diag::Note(Diag::Kind::Pattern, "libScePsm:SST-*.otf name table",
+             s_name_count > 0, evidence);
   if (!s_slot || s_name_count == 0) {
     LOG_WARN("[FONT] libScePsm: open import %p, %d font names",
              static_cast<void *>(s_slot), s_name_count);
     s_slot = nullptr;
+    why = !s_name_count ? "no SST-*.otf font name table in libScePsm data"
+                        : "sceKernelOpen import slot not in libScePsm data";
     return false;
   }
   __atomic_store_n(s_slot, reinterpret_cast<uint64_t>(&open_hook),
@@ -265,6 +315,10 @@ bool call_static(const char *name_space, const char *klass, const char *method,
   MonoObject *exception = nullptr;
   if (found)
     mono_runtime_invoke(found, nullptr, args, &exception);
+  Diag::Note(Diag::Kind::Method, (std::string(klass) + "." + method).c_str(),
+             found && !exception,
+             !type ? "class not found" : !found ? "no such method" : "threw",
+             "CustomFont");
   LOG_INFO("[FONT] %s.%s %s", klass, method,
            !found ? "not found" : exception ? "threw" : "done");
   return found && !exception;
@@ -287,6 +341,12 @@ void relayout_labels() {
   MonoMethod *set_locale =
       DeclaredMethod(layout_class, "set_ForceOverriddenLocale", 1);
   if (!get_locale || !set_locale || exception) {
+    Diag::Note(Diag::Kind::Method,
+               "UISystem.LayoutSettings.ForceOverriddenLocale", false,
+               !get_layout   ? "UISystem.get_LayoutSettings not found"
+               : exception   ? "get_LayoutSettings threw"
+                             : "get/set_ForceOverriddenLocale not found",
+               "CustomFont");
     LOG_WARN("[FONT] LayoutSettings.ForceOverriddenLocale not found");
     return;
   }
@@ -336,6 +396,13 @@ void refresh_text() {
     mono_field_set_value(cache, count, &zero);
   else
     LOG_WARN("[FONT] UIFontManager.lruCache._count not found");
+  Diag::Note(Diag::Kind::Field, "UIFontManager.lruCache._count",
+             count != nullptr,
+             !manager       ? "UIFontManager class not found"
+             : !cache_field ? "lruCache field not found"
+             : !cache       ? "lruCache is null"
+                            : "_count field not found",
+             "CustomFont");
   relayout_labels();
 }
 
@@ -347,7 +414,10 @@ const std::vector<std::string> &Files(bool rescan) {
   s_scanned = true;
   s_files.clear();
   (void)mkdir(kDirectory, 0777);
-  if (DIR *directory = opendir(kDirectory)) {
+  DIR *directory = opendir(kDirectory);
+  Diag::Note(Diag::Kind::File, kDirectory, directory != nullptr,
+             "opendir errno " + std::to_string(errno), "CustomFont");
+  if (directory) {
     while (const dirent *entry = readdir(directory)) {
       std::string name = entry->d_name;
       std::string extension =
@@ -366,12 +436,19 @@ const std::vector<std::string> &Files(bool rescan) {
 int Generation() { return s_generation; }
 
 void Install() {
+  Diag::Scope scope("CustomFont");
   if (unlink(kPending) == 0) {
     s_held_back = true;
     LOG_WARN("[FONT] ShellUI went down with a custom font: system font kept");
+    Diag::FeatureOff("CustomFont", "ShellUI went down with a custom font: "
+                                   "system font kept until the switch is "
+                                   "turned off and on");
   }
-  if (!s_slot && !patch_import())
+  std::string why;
+  if (!s_slot && !patch_import(why)) {
     LOG_WARN("[FONT] custom fonts unavailable");
+    Diag::FeatureOff("CustomFont", why);
+  }
 }
 
 void Tick() {

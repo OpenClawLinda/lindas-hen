@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include "toolbox_i18n.hpp"
 #include <onion/platform.h>
 #include "detour.h"
+#include "x5guard/diag.hpp"
 #include <climits>
 #include <msg.hpp>
 #include <pthread.h>
@@ -245,6 +246,7 @@ void CheckRunningOnMainThread() {
 	//notify("Main thread check called!");
 }
 void Patch_Main_thread_Check(MonoImage * image_core) {
+    X5Guard::Diag::Scope scope("MainThreadCheck");
 
     uint64_t real_addr = Get_Address_of_Method(image_core, "Sce.PlayStation.Core.Runtime", "Diagnostics", "CheckRunningOnMainThread", 0);
     if (!real_addr) {
@@ -259,6 +261,9 @@ void Patch_Main_thread_Check(MonoImage * image_core) {
     
     if (!DetourFunction(real_addr, (void*)&CheckRunningOnMainThread)) {
         LOG_ERROR("Main thread check detour failed");
+        X5Guard::Diag::Note(X5Guard::Diag::Kind::Detour,
+                            "Diagnostics.CheckRunningOnMainThread/0", false,
+                            "DetourFunction failed");
         return;
     }
 #if SHELL_DEBUG==1

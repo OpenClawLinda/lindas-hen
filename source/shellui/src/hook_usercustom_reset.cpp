@@ -14,6 +14,7 @@
 #include "payload_progress.hpp"
 #include "shellui_state.hpp"
 #include "update_progress.hpp"
+#include "x5guard/diag.hpp"
 
 namespace {
 
@@ -66,6 +67,8 @@ void UserCustomElementReset_Hook(MonoObject *instance, MonoObject *item) {
   MonoObject *element = get_setting_element(instance);
   if (!element) {
     LOG_ERROR("progress_ui3: UserCustomElementUI.Element unavailable");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Field, "ElementUIBase.Element", false,
+                        "getter missing or threw", "ProgressPanel");
     return;
   }
   const std::string id = GetPropertyValue(element, "Id");

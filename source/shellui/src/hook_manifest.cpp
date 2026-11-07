@@ -19,6 +19,7 @@
 #include "external_sprx_ui.hpp"
 #include "aniketos_shell/toolbox/kbm_toolbox.hpp"
 #include "aniketos_shell/system_ui/pin_lock.hpp"
+#include "x5guard/diag.hpp"
 #include <onion/platform.h>
 #include <string>
 
@@ -119,6 +120,8 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
 
     MemoryStream_IO =
         mono_class_from_name(mscorelib_image, "System.IO", "MemoryStream");
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "System.IO.MemoryStream",
+                        MemoryStream_IO != nullptr, "mscorlib", "Toolbox");
     if (!MemoryStream_IO) {
       LOG_ERROR("Failed to open class MemoryStream");
       return GetManifestResourceStream_Original(inst, FileName);

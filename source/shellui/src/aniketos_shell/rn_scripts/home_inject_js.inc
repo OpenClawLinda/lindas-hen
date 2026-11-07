@@ -26,10 +26,17 @@ R"JS((function () {
                                            : 'ANIKETOS ' + message);
     } catch (e) {}
   }
+  /* x5Guard diagnostics (diag_prelude_js.inc): every shape looked for */
+  var diag = (globalThis.__aniketosDiag || function () {
+    var f = function () {};
+    f.summary = f;
+    return f;
+  })(HOME ? 'HomeScript' : 'ControlCenterScript');
   /* listed once in the alive line, not a log line each */
   function once(name, id) {
     if (A.patched[name]) return false;
     A.patched[name] = id;
+    diag(name, true, 'module ' + id);
     return true;
   }
 
@@ -516,14 +523,20 @@ R"JS((function () {
     if (o.useSpaceFocus === wrapped) once('spaceFocus', id);
   }
   /* React Native's own module: the native modules. */
-  function findNative(o) {
+  function findNative(o, id) {
     if (F.nm || !o || typeof o !== 'object' || !('AppRegistry' in o)) return;
     A.rn = o;
+    diag('react-native', true, 'module ' + id);
     try {
       var modules = o.NativeModules;
       if (modules && modules.VshNMRegistryModule)
         F.nm = modules.VshNMRegistryModule;
     } catch (e) {}
+    diag('NativeModules.VshNMRegistryModule', !!F.nm,
+         F.nm ? '' : 'react-native in module ' + id + ', module absent');
+    if (F.nm)
+      diag('VshNMRegistryModule.Get', typeof F.nm.Get === 'function',
+           typeof F.nm.Get === 'function' ? '' : 'module present, no Get');
   }
 
   /* The app behind a game or another app: AppState 'background', where the
@@ -620,6 +633,9 @@ R"JS((function () {
         if (typeof table[name] === 'number' && table[name] > 0 &&
             name.indexOf('5X') < 0)
           CK.sizes.push(table[name]);
+      diag('react-native.FontSizePS', CK.sizes.length > 0,
+           CK.sizes.length ? CK.sizes.length + ' sizes'
+                           : 'no sizes; the clock keeps its size');
     }
     var best = 0;
     for (var i = 0; i < CK.sizes.length; i++)
@@ -689,6 +705,7 @@ R"JS((function () {
         typeof text.props.children !== 'string')
       return element;
     CK.told = true; /* reported in the alive line */
+    diag('clock element', true, 'View with a Text, testID ' + props.testID);
     if (!c || !c.on) return element;
     var now = new Date(), key;
     var own = {};
@@ -804,8 +821,10 @@ R"JS((function () {
   function patchClockCache(o) {
     if (!CK.cache && o && typeof o.toTime === 'function' &&
         typeof o.onCacheUpdate === 'function' &&
-        typeof o.updateCache === 'function')
+        typeof o.updateCache === 'function') {
       CK.cache = o;
+      diag('clockCache', true, 'toTime, onCacheUpdate, updateCache');
+    }
   }
   /* The module's `Clock` is a getter that loads the clock when first asked
      for; the module's exports are put behind an object whose `Clock` is ours,
@@ -847,6 +866,7 @@ R"JS((function () {
         typeof utils.setGlobalHandler !== 'function')
       return;
     A.errorsWatched = true;
+    diag('ErrorUtils', true, 'setGlobalHandler');
     var wrap = function (handler) {
       if (typeof handler !== 'function' || handler.__aniketos) return handler;
       var wrapped = function (error, fatal) {
@@ -876,7 +896,8 @@ R"JS((function () {
       var exports = module && module.exports;
       findReact(exports);
       if (exports && exports.default) findReact(exports.default);
-      findNative(exports);
+      if (A.React) diag('React', true, 'module ' + id);
+      findNative(exports, id);
       if (exports) patchClockCache(exports.default);
       patchClock(module, id);
       patchTitles(exports, id);
@@ -917,6 +938,7 @@ R"JS((function () {
       }
     }
     log('webpack require captured, ' + count + ' modules');
+    diag('webpack require', true, count + ' module factories');
   }
   Function.prototype.call = function (thisArg, module, exports, require) {
     if (!hooked && arguments.length === 4 && typeof require === 'function' &&
@@ -925,7 +947,10 @@ R"JS((function () {
       hooked = true;
       Function.prototype.call = originalCall;
       var entry = this;
-      try { hookRequire(require); } catch (e) { log('hook failed: ' + e); }
+      try { hookRequire(require); } catch (e) {
+        log('hook failed: ' + e);
+        diag('webpack require', false, 'factory table not wrapped: ' + e);
+      }
       var result = originalCall.call(entry, thisArg, module, exports, require);
       patchModule(module, module.i);
       return result;
@@ -935,7 +960,30 @@ R"JS((function () {
 
   /* Home up and drawing: the native side stops treating this start as
      unconfirmed. */
+  /* The shapes this start needs, by its settings; each one not found by
+     now is a miss in x5Guard's report. */
+  function summary() {
+    var need = ['webpack require', 'React', 'react-native',
+                'NativeModules.VshNMRegistryModule', 'ErrorUtils'];
+    var later = ['clock element', 'clockCache'];
+    if (HOME) need.push('titles', 'spaceFocus', 'hubViewer');
+    else need.push('cardSize');
+    if (EXTRA.length) {
+      need.push('spaceIds', 'textBySpaceId', 'scene',
+                'AppBrowseItemAccessor.setSearchCondition');
+      later.push('accessibilityLabelsBySpaceId');
+    }
+    var stock = HOME && cfg.stockCaptions;
+    for (var key in stock)
+      if (stock[key] && (stock[key][0] || stock[key][1]))
+        need.push('stockCaption.' + key);
+    if (cfg.icon) need.push('icon');
+    if (cfg.presence) need.push('lamps');
+    if (CK.cfg) need.push('clock');
+    diag.summary(need, later);
+  }
   setTimeout(function () {
+    try { summary(); } catch (e) {}
     log('alive app=' + cfg.app + ' patched=' + JSON.stringify(A.patched) +
         ' errors=' + A.errors + ' hooked=' + hooked +
         ' clock=' + (CK.failed ? 'failed' : CK.told ? 'drawn' : 'stock') +

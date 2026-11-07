@@ -2,6 +2,7 @@
 
 #include "aniketos_ui/mono_reflect.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 #include <onion/distribution.h>
@@ -519,6 +520,8 @@ void add_area_hook(MonoObject *panel, uint64_t type, uint64_t option,
    sending nothing and standing for no control event. */
 MonoObject *make_key_model(MonoObject *map) {
   MonoClass *info_class = mono_class_from_name(s_image, kSpace, "KeytopInfo");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "KeytopInfo",
+                      info_class != nullptr, kSpace, "OSK");
   int32_t shift = kShift;
   void *shift_args[1] = {&shift};
   MonoObject *shift_model = call(map, "get_Item", shift_args, 1);
@@ -642,6 +645,8 @@ bool install(MonoImage *image, const char *space, const char *klass,
              const char *method, int params, Function *detour,
              Function *&original) {
   MonoClass *k = image ? mono_class_from_name(image, space, klass) : nullptr;
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, klass, k != nullptr,
+                      image ? space : "image not loaded");
   const uint64_t address =
       k ? Get_Address_of_Method(image, k, method, params) : 0;
   const bool ok = address && InstallDetour(address,
@@ -657,8 +662,11 @@ bool hook(MonoImage *image, const char *space, const char *klass,
           const char *method, int params, Function *detour,
           Function *&original) {
   const bool ok = install(image, space, klass, method, params, detour, original);
-  if (!ok)
+  if (!ok) {
     LOG_WARN("[OSK] %s.%s not hooked", klass, method);
+    X5Guard::Diag::FeatureOff("OSK", std::string(klass) + "." + method + "/" +
+                                         std::to_string(params) + " not hooked");
+  }
   return ok;
 }
 
@@ -679,6 +687,7 @@ int s_tries = 0;
 void Install() {
   if (s_installed)
     return;
+  X5Guard::Diag::Scope scope("OSK");
   if (if_exists(kOff)) {
     s_installed = true;
     LOG_INFO("[OSK] %s present: keyboard left as it is", kOff);
@@ -699,11 +708,16 @@ void Install() {
     s_enabled = false;
     LOG_WARN("[OSK] the last ShellUI run stopped with the glyph key being "
              "laid out; left out until the next start");
+    X5Guard::Diag::FeatureOff("OSK", "the last ShellUI run stopped while the "
+                                     "glyph key was laid out");
     return;
   }
   s_image = image;
   s_function_keytop =
       mono_class_from_name(image, kSpace, "FunctionKeytopModel");
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "FunctionKeytopModel",
+                           s_function_keytop != nullptr, kSpace))
+    X5Guard::Diag::FeatureOff("OSK", "FunctionKeytopModel class missing");
   /* Pressing and paging first: without them the key would be there for
      nothing. */
   if (!s_function_keytop ||

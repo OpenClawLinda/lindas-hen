@@ -4,6 +4,7 @@
 #include "aniketos_theme/customization.hpp"
 #include "hooked_funcs.hpp"
 #include "shellui_types.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/fs.h>
 #include <onion/log.h>
@@ -81,6 +82,9 @@ bool build_image(MonoObject *root, const std::string &path) {
   MonoObject *box = make(ui3_class("ImageBox"));
   if (!box) {
     LOG_ERROR("[HOMEIMAGE] no ImageBox class");
+    X5Guard::Diag::FeatureOff("HomePicture",
+                              "UI3.ImageBox could not be made (no class or "
+                              ".ctor/0)");
     return false;
   }
   s_image_widget = mono_gchandle_new(box, /*pinned=*/1);
@@ -119,6 +123,7 @@ void tick_image(bool video_shown) {
     MonoObject *root = stage();
     if (!root)
       return;
+    X5Guard::Diag::Scope scope("HomePicture");
     if (!build_image(root, file))
       drop_image();
     /* remembered even when it fails, so a bad file is not retried forever */

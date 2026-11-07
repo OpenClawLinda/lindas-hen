@@ -4,6 +4,7 @@
 #include "aniketos_ui/pui_primitives.hpp"
 #include "aniketos_ui/ui_color.hpp"
 #include "shellui_types.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -150,10 +151,14 @@ void tick_effects(MonoObject *base) {
     if (strength == layer.failed)
       continue;
     if (!widget) {
+      X5Guard::Diag::Scope scope("HomeEffects");
       widget = build_effect(root, effect);
       if (!widget) {
         LOG_ERROR("[HOMEFX] the %s layer could not be made",
                   kEffectNames[effect]);
+        X5Guard::Diag::FeatureOff(
+            "HomeEffects",
+            std::string(kEffectNames[effect]) + " layer could not be made");
         drop_effect(effect);
         layer.failed = strength;
         continue;

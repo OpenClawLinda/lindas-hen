@@ -29,7 +29,9 @@ extern "C" {
 #include "payload_center/payload_center_install.hpp"
 #include "update/update_service.hpp"
 #include "web_tile_icon.hpp"
+#include "report_sender.hpp"
 #include <cstdio>
+#include <cstring>
 #include <cerrno>
 #include <cstdlib>
 #include <dirent.h>
@@ -544,6 +546,12 @@ void handleIPC(clientArgs *client, std::string &inputStr,
                                onion_cjson::string_item(my_json.get(), "url", ""),
                                onion_cjson::string_item(my_json.get(), "title", "")));
     break;
+  case BREW_UTIL_SEND_X5GUARD_DIAG: {
+    /* writes one small file, the sending runs on its own thread */
+    const char *state = report_send_x5guard_diag();
+    reply(sender_app, std::strcmp(state, "failed") == 0, state);
+    break;
+  }
   case BREW_UTIL_UNUSED_DOWNLOAD_KSTUFF:
     LOG_WARN("DOWNLOAD_KSTUFF: unsupported (online download removed)");
     reply(sender_app, true);

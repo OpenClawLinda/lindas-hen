@@ -62,6 +62,7 @@ void debug_home_layer() {
   if (--countdown > 0)
     return;
   countdown = 12;
+  X5Guard::Diag::Probe optional_probe; /* not every widget has each one */
   std::string now = std::string("layer=") + (s_clock_layer ? "1" : "0");
   for (MonoObject *widget : {s_widgets.overlay, s_widgets.clock_date}) {
     now += widget == s_widgets.overlay ? " | osd" : " | date";

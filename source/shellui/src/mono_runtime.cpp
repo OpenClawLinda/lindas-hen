@@ -9,6 +9,8 @@
 #include "ipc.hpp" // shellui_log
 #include "aniketos_shell/rn_scripts/rn_reload.hpp"
 #include "aniketos_shell/rn_scripts/script_injector.hpp"
+#include "aniketos_ui/diag_lookup.hpp"
+#include "x5guard/diag.hpp"
 #include <atomic>
 #include <string>
 #include <cstring>
@@ -22,19 +24,28 @@ std::atomic<bool> g_home_reload_pending{false};
 } // namespace
 
 MonoImage * getDLLimage(const char* dll_file){
-  
+  namespace Diag = X5Guard::Diag;
+  using AniketosUI::DiagLookup::First;
   std::string dll_path = "/system_ex/common_ex/lib/" + std::string(dll_file);
   MonoAssembly * Assembly = mono_domain_assembly_open(Root_Domain, dll_path.c_str());
   if (!Assembly) {
     LOG_ERROR("Failed to open assembly %s.", dll_path.c_str());
+    if (First(nullptr, dll_file, 0, AniketosUI::DiagLookup::kMiss))
+      Diag::Note(Diag::Kind::Image, dll_file, false,
+                 "mono_domain_assembly_open failed for " + dll_path);
     return nullptr;
   }
 
   MonoImage * img = mono_assembly_get_image(Assembly);
   if (!img) {
     LOG_ERROR("Failed to get image %s.", dll_path.c_str());
+    if (First(nullptr, dll_file, 1, AniketosUI::DiagLookup::kMiss))
+      Diag::Note(Diag::Kind::Image, dll_file, false,
+                 "assembly opened, mono_assembly_get_image returned null");
     return nullptr;
   }
+  if (First(nullptr, dll_file, 0, AniketosUI::DiagLookup::kHit))
+    Diag::Note(Diag::Kind::Image, dll_file, true);
   return img;
 }
 
@@ -86,9 +97,12 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
     mono_runtime_object_init(labelInstance);
 
     Set_Property(labelClass, labelInstance, "Name", mono_string_new(Root_Domain, name));
-    Set_Property(labelClass, labelInstance, "PositionType", 1);
-    Set_Property(labelClass, labelInstance, "MarginLeft", x);
-    Set_Property(labelClass, labelInstance, "MarginTop", y);
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, labelInstance, "PositionType", 1); }
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, labelInstance, "MarginLeft", x); }
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, labelInstance, "MarginTop", y); }
     Set_Property(labelClass, labelInstance, "Text", mono_string_new(Root_Domain, text));
     Set_Property_Invoke(labelClass, labelInstance, "Font", font);
     Set_Property(labelClass, labelInstance, "HorizontalAlignment", horzAlign);
@@ -97,9 +111,11 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
 
     Set_Property(labelClass, labelInstance, "FitWidthToText", false);
     Set_Property(labelClass, labelInstance, "FitHeightToText", true);
-    Set_Property(labelClass, labelInstance, "NumberOfLines", 1);
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, labelInstance, "NumberOfLines", 1); }
     /* Readable HUD text on dark bar. */
-    Set_Property(labelClass, labelInstance, "EnableThemedTextShadow", true);
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, labelInstance, "EnableThemedTextShadow", true); }
 
     return labelInstance;
 }
@@ -115,68 +131,98 @@ void Widget_Append_Child(MonoObject* widget, MonoObject* child)
     mono_runtime_invoke(appendChild, widget, args, nullptr);
 }
 
+namespace {
+
+/* One note per distinct target (DiagLookup::First): a caller that asks every
+   frame formats nothing after the first answer. */
+uint64_t note_method(MonoImage *image, MonoClass *klass, const char *space,
+                     const char *class_name, const char *method_name,
+                     int argc, MonoMethod *method, uint64_t address) {
+  namespace Diag = X5Guard::Diag;
+  namespace Lookup = AniketosUI::DiagLookup;
+  const bool ok = address != 0;
+  const void *owner = klass ? static_cast<const void *>(klass)
+                            : static_cast<const void *>(image);
+  /* The class name joins the key while there is no class to key on. */
+  if (!Lookup::First(owner, method_name, argc, ok ? Lookup::kHit : Lookup::kMiss,
+                     klass ? nullptr : class_name))
+    return address;
+  const std::string klass_name =
+      class_name ? (space && *space ? std::string(space) + "." : std::string()) +
+                       class_name
+                 : Lookup::ClassName(klass);
+  const std::string what = Lookup::What(klass_name, method_name, argc);
+  if (ok) {
+    Diag::Note(Diag::Kind::Method, what.c_str(), true);
+    return address;
+  }
+  std::string detail = "image " + Lookup::ImageName(image) + ": ";
+  if (!klass) {
+    detail += image ? "class not found" : "image null";
+  } else if (!method) {
+    const std::string argcs = Lookup::ArgcsOf(klass, method_name, false);
+    detail += argcs.empty() ? "class found, no method of that name"
+                            : "class found, method has argc " + argcs +
+                                  " only (wanted " + std::to_string(argc) + ")";
+  } else {
+    detail += "method found, mono_compile_method returned 0";
+  }
+  /* Diag::Note logs the miss with its component; no second line here. */
+  Diag::Note(Diag::Kind::Method, what.c_str(), false, detail);
+  return 0;
+}
+
+} // namespace
+
 uint64_t Get_Address_of_Method(MonoImage *Assembly_Image, const char *Name_Space, const char *Class_Name, const char *Method_Name, int Param_Count)
 {
+  if (!Assembly_Image)
+    return note_method(nullptr, nullptr, Name_Space, Class_Name, Method_Name,
+                       Param_Count, nullptr, 0);
   MonoClass *klass = mono_class_from_name(Assembly_Image, Name_Space, Class_Name);
-  if (!klass)
-  {
-#if SHELL_DEBUG == 1
-    LOG_ERROR("Get_Address_of_Method: failed to open class \"%s\" in namespace \"%s\"", Class_Name, Name_Space);
-#endif
-    return 0;
-  }
-
-  MonoMethod *Method = mono_class_get_method_from_name(klass, Method_Name, Param_Count);
-  if (!Method)
-  {
-#if SHELL_DEBUG == 1
-    LOG_ERROR("Get_Address_of_Method: failed to find method \"%s\" in class \"%s\"", Method_Name, Class_Name);
-#endif
-    return 0;
-  }
-
+  MonoMethod *Method =
+      klass ? mono_class_get_method_from_name(klass, Method_Name, Param_Count)
+            : nullptr;
   // return (uint64_t)mono_aot_get_method(Root_Domain, Method);
-  return mono_compile_method(Method);
+  return note_method(Assembly_Image, klass, Name_Space, Class_Name, Method_Name,
+                     Param_Count, Method,
+                     Method ? mono_compile_method(Method) : 0);
 }
 
 uint64_t Get_Address_of_Method(MonoImage* Assembly_Image, MonoClass* klass, const char* Method_Name, int Param_Count)
 {
-	if (!klass)
-	{
-		return 0;
-	}
-
-	MonoMethod* Method = mono_class_get_method_from_name(klass, Method_Name, Param_Count);
-
-	if (!Method)
-	{
-		return 0;
-	}
-
-	//return (uint64_t)mono_aot_get_method(mono_get_root_domain(), Method);
-  return mono_compile_method(Method);
+  if (!klass) {
+    AniketosUI::DiagLookup::NullTarget(X5Guard::Diag::Kind::Method, Method_Name,
+                                       Param_Count);
+    return 0;
+  }
+  MonoMethod* Method = mono_class_get_method_from_name(klass, Method_Name, Param_Count);
+  //return (uint64_t)mono_aot_get_method(mono_get_root_domain(), Method);
+  return note_method(Assembly_Image, klass, nullptr, nullptr, Method_Name,
+                     Param_Count, Method, Method ? mono_compile_method(Method) : 0);
 }
 
 MonoObject *Get_Instance(MonoClass *klass, const char *Instance)
 {
+  namespace Lookup = AniketosUI::DiagLookup;
+  if (!klass) {
+    Lookup::NullTarget(X5Guard::Diag::Kind::Field, Instance, -1);
+    return nullptr;
+  }
 
   MonoProperty *inst_prop = mono_class_get_property_from_name(klass, Instance);
-  if (!inst_prop)
-  {
-#if SHELL_DEBUG == 1
-    LOG_ERROR("Failed to find Instance property \"%s\" in Class \"%s\".", Instance, klass->name);
-#endif
+  MonoMethod *inst_get_method =
+      inst_prop ? mono_property_get_get_method(inst_prop) : nullptr;
+  const bool found = inst_get_method != nullptr;
+  if (Lookup::First(klass, Instance, -1, found ? Lookup::kHit : Lookup::kMiss))
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Field,
+                        Lookup::What(Lookup::ClassName(klass), Instance, -1).c_str(),
+                        found,
+                        found ? std::string()
+                              : inst_prop ? "property found, no getter"
+                                          : "no property of that name");
+  if (!found)
     return nullptr;
-  }
-
-  MonoMethod *inst_get_method = mono_property_get_get_method(inst_prop);
-  if (!inst_get_method)
-  {
-#if SHELL_DEBUG == 1
-    LOG_ERROR("Failed to find get method for \"%s\" in Class \"%s\".", Instance, klass->name);
-#endif
-    return nullptr;
-  }
 
   MonoObject *inst = mono_runtime_invoke(inst_get_method, 0, 0, 0);
   if (!inst)
@@ -242,8 +288,14 @@ MonoObject *InvokeByDesc(MonoClass *p_Class, const char *p_MethodDesc, void *p_I
   MonoMethodDesc *s_MethodDesc = mono_method_desc_new(p_MethodDesc, 1);
   auto s_ClassMethod = mono_method_desc_search_in_class(s_MethodDesc, p_Class);
   mono_method_desc_free(s_MethodDesc);
-  if (s_ClassMethod == nullptr)
+  if (s_ClassMethod == nullptr) {
+    namespace Lookup = AniketosUI::DiagLookup;
+    if (Lookup::First(p_Class, p_MethodDesc, -1, Lookup::kMiss))
+      X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                          (Lookup::ClassName(p_Class) + p_MethodDesc).c_str(),
+                          false, "mono_method_desc_search_in_class found nothing");
     return nullptr;
+  }
 
   return mono_runtime_invoke(s_ClassMethod, p_Instance, (void **)p_Args, nullptr);
 }
@@ -334,7 +386,8 @@ MonoObject *New_Mono_XML_From_String(std::string xml_doc, MonoDomain *domain)
 bool SetVersionString(const char *str)
 {
   MonoAssembly *Assembly = mono_domain_assembly_open(Root_Domain, uilib_dll.c_str());
-  if (!Assembly)
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Image, uilib_dll.c_str(),
+                           Assembly != nullptr, "mono_domain_assembly_open failed"))
   {
 #if SHELL_DEBUG == 1
     LOG_ERROR("SetVersionString: Failed to open assembly.");
@@ -342,7 +395,10 @@ bool SetVersionString(const char *str)
     return false;
   }
   MonoClass *SystemSoftwareVersionInfo = mono_class_from_name(mono_assembly_get_image(Assembly), uilib.c_str(), Sysinfo.c_str());
-  if (!SystemSoftwareVersionInfo)
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                           (uilib + "." + Sysinfo).c_str(),
+                           SystemSoftwareVersionInfo != nullptr,
+                           "not in " + uilib_dll))
   {
 #if SHELL_DEBUG == 1
     LOG_ERROR("SetVersionString: Failed to open class.");
@@ -360,7 +416,9 @@ bool SetVersionString(const char *str)
   }
 
   MonoMethod *Set_Method = mono_class_get_method_from_name(SystemSoftwareVersionInfo, display_info.c_str(), 1);
-  if (Set_Method == nullptr)
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                           (Sysinfo + "." + display_info + "/1").c_str(),
+                           Set_Method != nullptr, "class found, no such setter"))
   {
 #if SHELL_DEBUG == 1
     LOG_DEBUG("SetVersionString: Could not find set method.");

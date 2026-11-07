@@ -9,6 +9,7 @@
 #include "aniketos_ui/mono_reflect.hpp"
 #include "aniketos_ui/small_file.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 #include <onion/fs.h>
@@ -410,8 +411,13 @@ void update_playback() {
       return;
     int32_t state = -1;
     if (!Reflect::Read(box, "get_AnimationState", &state)) {
-      if (first_time("state"))
+      if (first_time("state")) {
         LOG_WARN("[ICONS] ImageBox.AnimationState not found: icons not paused");
+        X5Guard::Diag::Note(X5Guard::Diag::Kind::Method,
+                            "UI3.ImageBox.get_AnimationState", false,
+                            "animated icons not paused off screen",
+                            "GameIcons");
+      }
       return;
     }
     const bool want = home && HomeScene::Contains(box) &&

@@ -47,6 +47,15 @@ void AbortDetour(DetourHandle *handle);
 bool InstallDetour(uint64_t address, void *destination,
                    void **original_storage);
 
+/* Told the outcome of every InstallDetour and DetourFunction (and so
+   PatchInJump): ok = 1, or ok = 0 with the reason ("already hooked",
+   "relocation failed at +3: ..."). The reason lives only for the call.
+   One observer per process; null, the default, turns it off. It runs on the
+   installing thread and must not install detours itself. */
+typedef void (*onion_detour_observer)(uint64_t address, int ok,
+                                      const char *reason);
+extern "C" void onion_detour_set_observer(onion_detour_observer observer);
+
 /* Compatibility API for hooks that never call an original function. */
 void PatchInJump(uint64_t address, void *destination);
 void *DetourFunction(uint64_t address, void *destination);

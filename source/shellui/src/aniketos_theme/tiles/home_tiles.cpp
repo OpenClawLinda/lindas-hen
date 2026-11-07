@@ -15,6 +15,7 @@
 #include "external_symbols.hpp"
 #include "homeui_top_nav_patch.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/detour.h>
 
@@ -258,8 +259,14 @@ void apply_color(MonoObject *settings, RGB color, bool enabled) {
 } // namespace
 
 void Install(MonoImage *react_pui, MonoImage *pui) {
-  if (s_installed || !react_pui || !pui)
+  if (s_installed)
     return;
+  X5Guard::Diag::Scope scope("HomeTiles");
+  if (!react_pui || !pui) {
+    X5Guard::Diag::FeatureOff("HomeTiles", !pui ? "PUI image not loaded"
+                                                : "ReactPUI image not loaded");
+    return;
+  }
   MonoClass *react_focus_class =
       mono_class_from_name(react_pui, kReactNamespace, "ReactFocusLayer");
   s_pui_widget_class =
@@ -316,6 +323,24 @@ void Install(MonoImage *react_pui, MonoImage *pui) {
                   : 0,
               s_set_rounded_radius ? 1 : 0, update ? 1 : 0,
               sync_render_param ? 1 : 0);
+    X5Guard::Diag::FeatureOff(
+        "HomeTiles",
+        std::string("focus members missing:") +
+            (react_focus_class ? "" : " ReactFocusLayer") +
+            (s_pui_widget_class ? "" : " UI3.Widget") +
+            (s_focus_settings_class ? "" : " FocusCustomSettings") +
+            (s_get_test_id ? "" : " get_TestId") +
+            (s_get_focus_settings ? "" : " get_FocusCustomSettings") +
+            (s_set_focus_image_color ? "" : " set_FocusImageFilterColor") +
+            (s_set_line_color ? "" : " set_LineFilterColor") +
+            (focus_element_class ? "" : " FocusElement") +
+            (focus_render_widget_class ? "" : " FocusRenderWidget") +
+            (s_set_theme_color ? "" : " set_ThemeColor") +
+            (s_render_line_element_field ? "" : " lineFocusElement") +
+            (s_render_area_element_field ? "" : " areaFocusElement") +
+            (s_set_rounded_radius ? "" : " set_RoundedCornerRadius") +
+            (update ? "" : " ReactFocusLayer.OnUpdate") +
+            (sync_render_param ? "" : " SyncRenderParam"));
     return;
   }
   const bool update_installed =
@@ -330,6 +355,11 @@ void Install(MonoImage *react_pui, MonoImage *pui) {
            update_installed ? 1 : 0, shader_installed ? 1 : 0,
            static_cast<unsigned long long>(update),
            static_cast<unsigned long long>(sync_render_param));
+  if (!s_installed)
+    X5Guard::Diag::FeatureOff(
+        "HomeTiles", std::string("detour not installed:") +
+                         (update_installed ? "" : " ReactFocusLayer.OnUpdate") +
+                         (shader_installed ? "" : " SyncRenderParam"));
 }
 
 void Tick() {

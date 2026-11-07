@@ -4,6 +4,7 @@
 #include "aniketos_shell/system_ui/system_dialogs.hpp"
 #include "hooked_funcs.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -115,6 +116,7 @@ int find(uint32_t module, const char *name, F *function) {
   *function = address > 0 ? reinterpret_cast<F>(address) : nullptr;
   if (!*function)
     LOG_WARN("[TROPHY] %s not found", name);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol, name, *function != nullptr);
   return *function != nullptr ? 1 : 0;
 }
 
@@ -123,6 +125,7 @@ void resolve() {
   if (done)
     return;
   done = true;
+  X5Guard::Diag::Scope scope("TrophyTools");
   uint32_t module = 0;
   if (kernel_dynlib_handle(getpid(), "libSceNpTrophy2.sprx", &module) == 0) {
     Api &a = s_ps5;
@@ -159,6 +162,10 @@ void resolve() {
   }
   LOG_INFO("[TROPHY] calls ps5=%d ps4=%d", s_ps5.ready ? 1 : 0,
            s_ps4.ready ? 1 : 0);
+  if (!s_ps5.ready && !s_ps4.ready)
+    X5Guard::Diag::FeatureOff("TrophyTools",
+                              "no complete libSceNpTrophy2/libSceNpTrophy "
+                              "system call set");
 }
 
 /* A trophy set: PS5 ("trophy2") or PS4 ("trophy1"), by its NPWR id. */

@@ -11,6 +11,7 @@
 
 #include <onion/distribution.h>
 #include "aniketos_shell/shell_menu/shell_menu.hpp"
+#include "x5guard/diag.hpp"
 #include "aniketos_shell/system_ui/account_avatar.hpp"
 #include "aniketos_shell/system_ui/devkit_overlay.hpp"
 #include "aniketos_shell/system_ui/native_menu.hpp"

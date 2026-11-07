@@ -12,6 +12,7 @@
 
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 #include "aniketos_theme/animation.hpp"
 #include "aniketos_theme/color.hpp"
 #include "aniketos_theme/global_theme.hpp"
@@ -361,6 +362,7 @@ void restore_all() {
 void Install(MonoImage *pui) {
   if (s_installed || !pui)
     return;
+  X5Guard::Diag::Scope scope("PanelTint");
   s_weak_handles = mono_gchandle_new_weakref && mono_gchandle_get_target &&
                    mono_gchandle_free;
   MonoClass *panel =
@@ -415,6 +417,12 @@ void Install(MonoImage *pui) {
            static_cast<unsigned long long>(fill_color_setter),
            static_cast<unsigned long long>(try_token_color),
            s_weak_handles ? "weak" : "pinned-fallback");
+  if (!s_installed)
+    X5Guard::Diag::FeatureOff(
+        "PanelTint", std::string("UI3.Panel.set_BackgroundColor ") +
+                         (!panel    ? "class Panel not found"
+                          : !setter ? "method not found"
+                                    : "detour not installed"));
 }
 
 void ApplyFocusHierarchy(MonoObject *focus_layer,

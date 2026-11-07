@@ -18,7 +18,9 @@ along with this program; see the file COPYING. If not, see
 #include <onion/log.h>
 #include <onion/hotpatch.h>
 
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cstdlib>
 
@@ -130,7 +132,29 @@ bool compare_exchange_patch(uintptr_t address,
   return exchanged != 0;
 }
 
+std::atomic<onion_detour_observer> g_observer{nullptr};
+
+/* Why the last prepare/commit on this call path failed; one per attempt. */
+struct Reason {
+  char text[96] = "";
+  void set(const char *value) { std::snprintf(text, sizeof(text), "%s", value); }
+};
+
+void report(uint64_t address, bool ok, const Reason &reason) {
+  if (onion_detour_observer observer =
+          g_observer.load(std::memory_order_acquire))
+    observer(address, ok ? 1 : 0, ok ? "" : reason.text);
+}
+
+bool prepare(uint64_t address, void *destination, DetourHandle *handle,
+             Reason *why);
+bool commit(DetourHandle *handle, Reason *why);
+
 } // namespace
+
+extern "C" void onion_detour_set_observer(onion_detour_observer observer) {
+  g_observer.store(observer, std::memory_order_release);
+}
 
 void ReadMemory(uint64_t address, void *buffer, int length) {
   memcpy(buffer, reinterpret_cast<void *>(address), length);
@@ -148,7 +172,22 @@ void PatchInJump(uint64_t address, void *destination) {
 }
 
 bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
+  Reason why;
+  return prepare(address, destination, handle, &why);
+}
+
+bool CommitDetour(DetourHandle *handle) {
+  Reason why;
+  return commit(handle, &why);
+}
+
+namespace {
+
+bool prepare(uint64_t address, void *destination, DetourHandle *handle,
+             Reason *why) {
   if (!address || !destination || !handle) {
+    why->set(!address ? "null target address"
+                      : !destination ? "null hook" : "null handle");
     return false;
   }
 
@@ -157,6 +196,7 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
 
   if ((address % ONION_X64_ATOMIC_PATCH_SIZE) != 0) {
     LOG_DEBUG("PrepareDetour: target is not 16-byte aligned: %#02lx", address);
+    why->set("target not 16-byte aligned");
     return false;
   }
 
@@ -165,16 +205,19 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
       g_trampoline_arena.allocate_near(stubLength, address);
   if (!executableAddress) {
     LOG_DEBUG("DetourFunction: no unique near trampoline for %#02lx", address);
+    why->set("trampoline alloc failed (no slot within rel32)");
     return false;
   }
   if (!g_trampoline_arena.owns(executableAddress)) {
     LOG_DEBUG("DetourFunction: allocator returned an unowned trampoline");
+    why->set("trampoline alloc returned an unowned slot");
     return false;
   }
 
   /* PS5 xotext is execute-only. Never decode/copy it before this succeeds. */
   if (mprotect_range_rwx(address, kRelocationReadLength) < 0) {
     LOG_ERROR("DetourFunction: failed to mprotect target decoder window");
+    why->set("protect failed (target not made RWX)");
     return false;
   }
 
@@ -184,6 +227,7 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
   if (std::memcmp(reinterpret_cast<const void *>(address), kDetourPrefix,
                   sizeof(kDetourPrefix)) == 0) {
     LOG_INFO("DetourFunction: %#02lx is hooked already, skipped", address);
+    why->set("already hooked");
     return false;
   }
 
@@ -196,6 +240,9 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
     LOG_ERROR("DetourFunction: relocation failed at +%zu: %s",
                 relocation.error_offset,
                 onion_x64_relocate_error_string(relocation.error));
+    std::snprintf(why->text, sizeof(why->text), "relocation failed at +%zu: %s",
+                  relocation.error_offset,
+                  onion_x64_relocate_error_string(relocation.error));
     return false;
   }
 
@@ -204,6 +251,7 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
           address, reinterpret_cast<const uint8_t *>(address),
           reinterpret_cast<uintptr_t>(destination), &patch)) {
     LOG_ERROR("PrepareDetour: failed to build atomic patch");
+    why->set("atomic patch build failed");
     return false;
   }
 
@@ -218,14 +266,16 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle) {
   return true;
 }
 
-bool CommitDetour(DetourHandle *handle) {
+bool commit(DetourHandle *handle, Reason *why) {
   if (!handle || !handle->prepared || handle->committed) {
+    why->set("commit of an unprepared or committed handle");
     return false;
   }
 
   if (!compare_exchange_patch(handle->target, handle->patch)) {
     LOG_ERROR("CommitDetour: target changed or atomic patch failed: %#02lx",
                 handle->target);
+    why->set("target changed during commit (cmpxchg16b failed)");
     return false;
   }
 
@@ -238,6 +288,8 @@ bool CommitDetour(DetourHandle *handle) {
   return true;
 }
 
+} // namespace
+
 void AbortDetour(DetourHandle *handle) {
   if (!handle) {
     return;
@@ -249,7 +301,9 @@ void AbortDetour(DetourHandle *handle) {
 bool InstallDetour(uint64_t address, void *destination,
                    void **original_storage) {
   DetourHandle handle{};
-  if (!PrepareDetour(address, destination, &handle)) {
+  Reason why;
+  if (!prepare(address, destination, &handle, &why)) {
+    report(address, false, why);
     return false;
   }
 
@@ -259,25 +313,28 @@ bool InstallDetour(uint64_t address, void *destination,
                 sizeof(handle.trampoline));
   }
 
-  if (!CommitDetour(&handle)) {
+  if (!commit(&handle, &why)) {
     if (original_storage) {
       void *null_original = nullptr;
       std::memcpy(original_storage, &null_original, sizeof(null_original));
     }
     AbortDetour(&handle);
+    report(address, false, why);
     return false;
   }
+  report(address, true, why);
   return true;
 }
 
 void *DetourFunction(uint64_t address, void *destination) {
   DetourHandle handle{};
-  if (!PrepareDetour(address, destination, &handle)) {
-    return nullptr;
-  }
-  if (!CommitDetour(&handle)) {
+  Reason why;
+  if (!prepare(address, destination, &handle, &why) ||
+      !commit(&handle, &why)) {
     AbortDetour(&handle);
+    report(address, false, why);
     return nullptr;
   }
+  report(address, true, why);
   return handle.trampoline;
 }

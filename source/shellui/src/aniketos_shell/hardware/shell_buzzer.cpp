@@ -1,5 +1,7 @@
 #include "aniketos_shell/hardware/shell_buzzer.hpp"
 
+#include "x5guard/diag.hpp"
+
 #include <onion/log.h>
 
 namespace AniketosShell::Buzzer {
@@ -18,6 +20,14 @@ void Configure(void *set_buzzer, void *set_dim_setting) {
   s_set_dim_setting = reinterpret_cast<SetDimSettingFn>(set_dim_setting);
   LOG_INFO("[ANIKETOSHEN:BUZZER] dynamic exports sound=%d volume=%d",
            s_set_buzzer ? 1 : 0, s_set_dim_setting ? 1 : 0);
+  namespace Diag = X5Guard::Diag;
+  Diag::Scope scope("Buzzer");
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelIccSetBuzzer",
+             s_set_buzzer != nullptr);
+  Diag::Note(Diag::Kind::Symbol, "libkernel:sceKernelIccSetBuzzerDimSetting",
+             s_set_dim_setting != nullptr);
+  if (!s_set_buzzer)
+    Diag::FeatureOff("Buzzer", "sceKernelIccSetBuzzer not exported by libkernel");
 }
 
 bool PlayTest(Pattern pattern) {

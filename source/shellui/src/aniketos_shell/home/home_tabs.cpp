@@ -9,6 +9,7 @@
 #include "aniketos_ui/mono_reflect.hpp"
 #include "hooked_funcs.hpp"
 #include "toolbox_i18n.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 #include <onion/settings.hpp>
@@ -549,10 +550,17 @@ std::string Caption(const std::string &icon, const std::string &name) {
 }
 
 void Install(MonoImage *pui) {
-  if (!pui || s_installed)
+  X5Guard::Diag::Scope scope("HomeTabs");
+  if (s_installed)
     return;
+  if (!pui) {
+    X5Guard::Diag::FeatureOff("HomeTabs", "Sce.PlayStation.PUI image missing");
+    return;
+  }
   s_installed = true;
   s_label_class = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI3", "Label");
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class, "Sce.PlayStation.PUI.UI3.Label",
+                      s_label_class != nullptr);
   HomeRows::Install();
 }
 

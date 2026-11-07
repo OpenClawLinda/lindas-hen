@@ -2,6 +2,7 @@
 
 #include "aniketos_ui/monotonic_clock.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/platform.h>
 
@@ -304,6 +305,7 @@ bool Start() {
   if (pthread_create(&thread, nullptr, reader_thread, nullptr) != 0) {
     s_started.store(false);
     LOG_ERROR("[ANIVSH:INPUT] failed to create reader thread");
+    X5Guard::Diag::FeatureOff("PadReader", "pad reader thread not created");
     return false;
   }
   pthread_detach(thread);

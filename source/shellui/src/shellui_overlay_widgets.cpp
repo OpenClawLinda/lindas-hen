@@ -20,6 +20,7 @@ extern MonoObject *rootWidget;
 extern MonoObject *font;
 extern OverlayLayout g_overlay_layout;
 #include "shellui_state.hpp"
+#include "x5guard/diag.hpp"
 extern onion::Settings g_settings;
 
 MonoObject *CreateLabel(const char *name, float x, float y, const char *text,
@@ -333,6 +334,7 @@ void RemoveGameWidget(RemoveWidget widget) {
 bool CreateGameWidget(CreateWidget widget) {
   if (!g_settings.overlay_enabled)
     return true;
+  X5Guard::Diag::Scope scope("Overlay");
 
   MonoObject *root = find_root_widget();
   float screen_w = 0.0f;
@@ -395,8 +397,10 @@ bool CreateGameWidget(CreateWidget widget) {
       created_all = false;
       continue;
     }
-    Set_Property(labelClass, label, "PositionType", 1);
-    Set_Property(labelClass, label, "MarginLeft", 0.0f);
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, label, "PositionType", 1); }
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, label, "MarginLeft", 0.0f); }
     Set_Property(labelClass, label, "MarginTop",
                  g_overlay_layout.label_margin_top);
     Set_Property(labelClass, label, "Width", kInitialLabelWidth);
@@ -404,7 +408,8 @@ bool CreateGameWidget(CreateWidget widget) {
     Set_Property(labelClass, label, "VerticalAlignment", kAlignTop);
     Set_Property(labelClass, label, "FitWidthToText", false);
     Set_Property(labelClass, label, "FitHeightToText", true);
-    Set_Property(labelClass, label, "NumberOfLines", 1);
+    { X5Guard::Diag::Probe optional_probe; /* present on some PUI versions only */
+      Set_Property(labelClass, label, "NumberOfLines", 1); }
     Widget_Append_Child(cell ? cell : root, label);
     if (!cell)
       created_all = false;

@@ -18,7 +18,8 @@ interface, so the user is never invited into a sign-in or an update.
 | `source/shellui/include/x5guard/psn_shield.hpp`, `src/x5guard/psn_shield.cpp`, `psn_shield_js.inc` | JS shield (`X5Guard::PsnShield`) for the React Native apps |
 | `source/shellui/include/x5guard/native_shields.hpp`, `src/x5guard/native_shields.cpp` | Native shields: detours on managed ShellUI methods |
 | `source/libonion_settings/include/onion/shell_menu_settings.def` | `x5guard_psn_blocker` (default `true`), `x5guard_alerts` (default `true`) |
-| `source/shellui/src/toolbox_xml.cpp`, `toolbox_values.cpp` | Toolbox → x5Guard™ page |
+| `source/shellui/include/x5guard/diag.hpp`, `src/x5guard/diag.cpp` | Diagnostics: `Note`, `Scope`, `FeatureOff`, `WriteReport` (see [Diagnostics](#diagnostics)) |
+| `source/shellui/src/toolbox_xml.cpp`, `toolbox_values.cpp` | Toolbox → x5Guard™ page and its Diagnostics page |
 
 The `src/x5guard/*.cpp` files are picked up by the ShellUI CMake glob.
 
@@ -136,6 +137,231 @@ tables.
 - JS injected into an app is ASCII only; non-ASCII text (the banner glyph,
   `™`) stays native.
 
+## Diagnostics
+
+Diagnostics are being finished on `feat/psn-disabled` by several hands at
+once; items marked *(being finished)* may still change. The interface in
+`diag.hpp` is fixed; where the rest of this part and the code differ, the code
+is right.
+
+### Purpose
+
+AniketosHEN finds everything at runtime by name, NID or shape, so it runs on
+every firmware without per-firmware tables. The price is that a lookup can
+miss on a firmware nobody tested: a method gained an argument, a byte shape
+moved, an app renamed a module. Without diagnostics the feature just does
+nothing and the player says "X is broken on 11.40". With diagnostics every
+dynamic resolve the ShellUI module makes is noted, a miss is logged at once
+with its component, its target and the evidence of how far the lookup got,
+and a report lists all of it with the firmware and the console model. One log
+or one sent report should be enough to find and fix the lookup.
+
+Diagnostics never change behaviour. A note is cheap (a counter and, on a
+miss, one log line), bounded and thread-safe; nothing in it may crash, block
+or slow the UI.
+
+### What is noted
+
+`X5Guard::Diag::Kind` says what kind of thing was looked for:
+
+| Kind | Looked for | Example `what` |
+| --- | --- | --- |
+| `Image` | a managed assembly image (`getDLLimage`, `LoadedImage`) | `Sce.Vsh.UILib.dll` |
+| `Class` | a managed class (`mono_class_from_name`, `NestedClass`) | `Sce.Vsh.ErrorDialog.PropertyGenerator` |
+| `Method` | a managed method (`Get_Address_of_Method`, `MethodOf`) | `Sce.Vsh.ErrorDialog.PropertyGenerator.OpenLink/2` (`/argc`) |
+| `Field` | a managed field or property | `Sce.Vsh.ShellUI.TopMenu.HomeMenuView._items` |
+| `Enum` | an enum member read by name | `Sce.Vsh.Notification.Priority.High` |
+| `Detour` | an `InstallDetour` | the detoured method |
+| `Symbol` | a native symbol (dlsym, NID) | `libSceNotification: sceNotificationSendById` |
+| `Pattern` | a byte-shape scan in native code | `libSceAudioOut: capture` |
+| `Script` | a shape a page (RN) script looks for | `NativeModules.VshNMSystemUpdaterModule.startUpdate` |
+| `File` | a file or folder the feature needs | `/data/AniketosHEN/fonts/` |
+| `Other` | anything else | |
+
+A **hit** is only counted. A **miss** is logged once and kept in the report:
+the same component, kind and target are one entry with a miss count, so a
+lookup retried every few seconds does not flood the log. The number of
+entries is capped; what does not fit is counted as `overflow`
+*(cap value being finished)*.
+
+### Components and scopes
+
+Every note belongs to a **component**: a short, stable CamelCase name of the
+feature (`OSK`, `PadSpeaker`, `CustomFont`, `HomeVideo`, `HomeTabs`,
+`ShellMenu`, `PsnShield`, `NativeShields`, `GuardBanner`, `Toolbox`,
+`CheatsMenu`, `TrophyTools`, `ContentInfo`, `WebTiles`, `HomeScript`, ...).
+Component names are report keys; do not rename one without a reason.
+
+`Diag::Scope s("PadSpeaker");` at a feature's install or entry point makes
+every note made on that thread, down through the shared helpers, belong to
+that component until the scope ends. Scopes nest; the inner one wins and the
+outer one comes back. Without a scope a note goes to `unscoped`; a lot of
+`unscoped` notes in a report means a feature's entry point needs a scope.
+`Note(..., component)` overrides the scope for a single note (used by the
+script route, which knows its component from the line).
+
+### Where notes come from
+
+- **Managed chokepoints.** The Mono helpers every feature goes through
+  (image, class, method, field, enum lookups in `mono_runtime.cpp`,
+  `mono_utils.cpp` and the reflection helpers) note each result, so most
+  features are covered without their own code.
+- **Detour observer.** `libonion_detour` reports every failed
+  `InstallDetour` through a failure callback registered from `prx.cpp`, noted
+  as `Detour`.
+- **Native resolves.** Symbol and NID lookups and byte-shape scans (hardware,
+  theme, embedded assets, the guard banner) note `Symbol` and `Pattern` at
+  the point where they decide, with the evidence of each step in `detail`.
+- **Page scripts.** An injected RN script cannot call C++; it prints one
+  console line per shape it looked for:
+
+  ```
+  ANIKETOS:diag|<component>|<what>|<0|1>|<detail>
+  ```
+
+  `script_injector`'s `console_log_hook` turns it into
+  `Note(Kind::Script, what, ok == 1, detail, component)`. Keep the line
+  ASCII and without `|` in the fields.
+- **Features giving up.** `FeatureOff(component, reason)` where a feature
+  turns itself off (fail soft).
+
+### Log lines
+
+Misses and features turned off go to the ShellUI log
+(`/data/AniketosHEN/AniketosHEN_shellui.log`, also on klog) as they happen:
+
+```
+[X5GUARD:DIAG] MISS <component> <kind> <what> | <detail>
+[X5GUARD:DIAG] FEATURE OFF <component>: <reason>
+```
+
+Grep `X5GUARD:DIAG` for all of them. A copy is appended to
+`/data/AniketosHEN/x5guard_diag.log` (size-capped) so the lines of earlier
+starts survive a reboot. Hits are not logged.
+
+### Report
+
+`/data/AniketosHEN/x5guard_diag.json`, schema 1:
+
+```json
+{
+  "schema": 1,
+  "hen": "<AniketosHEN version>",
+  "firmware": "13.42",
+  "model": "<console model>",
+  "uptime_s": 312,
+  "hits": 1874,
+  "misses": 2,
+  "overflow": 0,
+  "components": [
+    {
+      "name": "PadSpeaker",
+      "hits": 6,
+      "misses": 1,
+      "features_off": ["<reason>"],
+      "missing": [
+        {
+          "kind": "Pattern",
+          "what": "libSceAudioOut: capture",
+          "misses": 1,
+          "detail": "string found, lea found, no prologue within 0x400",
+          "first_s": 41
+        }
+      ]
+    }
+  ]
+}
+```
+
+`uptime_s` is seconds since the HEN started; `first_s` is when that miss was
+first seen, on the same clock. `features_off` lists the reasons a component
+gave up *(exact shape being finished)*. The report holds no user names, IDs,
+IP addresses or serials.
+
+It is written about 45 s after the HEN starts (when the Home features are
+installed), then again when new misses arrive, at most every 30 s, and when
+**Write report** is chosen in **Toolbox → x5Guard™ → Diagnostics**.
+
+### Sending
+
+**Toolbox → x5Guard™ → Diagnostics → Send report** sends the report through
+the same relay as the error reports (`ANIKETOSHEN_REPORT_URL`, honouring
+`[reports] send`), scrubbed the same way, with the local user names removed
+before it leaves the console. Nothing is sent unless the player chooses it.
+The page also shows the hits, the misses and the components with a miss
+*(page being finished)*.
+
+### How to diagnose a broken feature from a report
+
+1. Check `firmware` and `model`, then find the component of the broken
+   feature. No component at all means its entry point has no scope or was
+   never reached; look for `unscoped` misses and `FEATURE OFF` lines.
+2. Read `missing` in order of `first_s`: the first miss usually causes the
+   later ones (no class means no method, no detour).
+3. `detail` says how far the lookup got. Fix the lookup so it accepts both the
+   old and the new shape; never branch on the firmware number.
+4. Check the fix on the reporting firmware and on one that worked before.
+
+The lines in the examples show the format; names and details are
+illustrative.
+
+**Example 1: a method whose argument count changed.**
+
+```
+[X5GUARD:DIAG] MISS NativeShields Method Sce.Vsh.ErrorDialog.PropertyGenerator.OpenLink/2 | class found, OpenLink exists with argc 3
+```
+
+The class is there and the method name is there; only the argument count
+moved. Read the method's signature in that firmware's assembly, check what
+the new argument is, and resolve by name and argc for each known signature
+(the detour then reads the arguments it needs by position for that shape).
+The `Detour` miss for the same method that follows goes away with it.
+
+**Example 2: a byte pattern that moved (the pad speaker on 13.42).**
+
+```
+[X5GUARD:DIAG] MISS PadSpeaker Pattern libSceAudioOut: capture | string found, lea found, no prologue within 0x400
+[X5GUARD:DIAG] FEATURE OFF PadSpeaker: capture function not found
+```
+
+The scan found the anchor string and the instruction that references it, but
+not the function start within its window. Dump the module from that firmware,
+look at the code around the `lea`: the function grew, so the window or the
+prologue shape is too narrow. Widen the search to the real start (walk back
+to the previous function boundary, or match on the call shape instead of a
+fixed prologue) and keep every step reporting its own evidence.
+
+**Example 3: a shape a page script looks for.**
+
+```
+ANIKETOS:diag|PsnShield|NativeModules.VshNMSystemUpdaterModule.startUpdate|0|module present, method missing
+[X5GUARD:DIAG] MISS PsnShield Script NativeModules.VshNMSystemUpdaterModule.startUpdate | module present, method missing
+```
+
+The app still has the module but the method was renamed or split. Dump the
+app's bundle on that firmware, find what the update button calls now, and add
+that name to the list the script wraps (keep the old one for older
+firmwares). The script stays ASCII.
+
+### How to add a new lookup
+
+- Note at the point of truth, where the code knows whether the lookup worked:
+  `if (!Diag::Note(Diag::Kind::Symbol, "libSceFoo: sceFooBar", fn != nullptr,
+  "module loaded, NID not exported")) return;`. Lookups made through the
+  managed chokepoints are already noted; do not note them twice.
+- `what` names the target the same way every time (it is a dedupe key);
+  `detail` is the evidence on a miss: which step passed and which failed.
+- Open a `Diag::Scope` at the feature's install or entry point with a stable
+  component name.
+- Call `Diag::FeatureOff(component, reason)` where the feature gives up,
+  once, with a reason a developer can act on.
+- No notes per frame: note at install or on the first use, never in a frame
+  or input callback. A per-frame lookup caches its result and notes once.
+- No user data in `what` or `detail`: no user IDs, account or PSN names, IP
+  addresses, serials, paths under a user's folder, or passwords.
+- Page scripts print `ANIKETOS:diag|...` once per shape per app start, not
+  per render.
+
 ## Testing
 
 - Klog over TCP port 3232 (the `klogsrv` payload) shows the live kernel log,
@@ -145,5 +371,7 @@ tables.
   every report the JS shield sent.
 - `/data/AniketosHEN/x5guard.log` lists every block with its code and detail;
   the Toolbox page shows the count and the last one.
+- `grep X5GUARD:DIAG` in the ShellUI log, or read
+  `/data/AniketosHEN/x5guard_diag.json`, to see every lookup that missed.
 - Test passively on one console first: open the screen, press the button,
   read the log. No load or busy-loop tests on a console.

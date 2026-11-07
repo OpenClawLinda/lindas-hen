@@ -1,8 +1,11 @@
 #include "aniketos_shell/hardware/memory_stats.hpp"
 
+#include "x5guard/diag.hpp"
+
 #include <array>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <sys/types.h>
 #include <sys/sysctl.h>
 
@@ -143,6 +146,27 @@ bool read_page_table_pool(Stats &out) {
 
 } // namespace
 
+namespace {
+
+/* Which source the first read used, noted once: ReadSystem runs every sample. */
+void note_source(const char *source) {
+  static std::once_flag once;
+  std::call_once(once, [source] {
+    namespace Diag = X5Guard::Diag;
+    Diag::Note(Diag::Kind::Other, "memory source", source != nullptr,
+               source ? std::string("using ") + source
+                      : std::string("page-table pools vm 0..3 invalid, "
+                                    "hw.physmem/vm.stats.vm.v_free_count "
+                                    "rejected"),
+               "MemoryStats");
+    if (!source)
+      Diag::FeatureOff("MemoryStats", "no page-table pool nor sysctl memory "
+                                      "figures passed the sanity checks");
+  });
+}
+
+} // namespace
+
 bool ReadSystem(Stats &out) {
   out = {};
   Stats pools{};
@@ -152,11 +176,15 @@ bool ReadSystem(Stats &out) {
    * the complete pair as whole-system memory; never call one 8 GiB pool the
    * system total. */
   if (pools_valid && pools.whole_system_memory) {
+    note_source("page-table pools");
     out = pools;
     return true;
   }
-  if (read_physical_system(out))
+  if (read_physical_system(out)) {
+    note_source("sysctl hw.physmem");
     return true;
+  }
+  note_source(pools_valid ? "a single page-table pool" : nullptr);
   if (pools_valid) {
     out = pools;
     return true;

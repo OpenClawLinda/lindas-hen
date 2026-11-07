@@ -5,6 +5,7 @@
 #include "aniketos_ui/mono_reflect.hpp"
 #include "aniketos_ui/ui_color.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -172,11 +173,17 @@ void show_expired(MonoObject *panel, MonoObject *label) {
 } // namespace
 
 void Install() {
+  X5Guard::Diag::Scope scope("DevkitOverlay");
   MonoImage *image = getDLLimage("Sce.Vsh.ShellUI.ReactNativeShellApp.dll");
   s_view_class = image ? mono_class_from_name(
                              image, "ReactNative.Components.ShellUI.HomeUI",
                              "DebugInfoView")
                        : nullptr;
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                      "ReactNative.Components.ShellUI.HomeUI.DebugInfoView",
+                      s_view_class != nullptr,
+                      image ? "" : "Sce.Vsh.ShellUI.ReactNativeShellApp.dll not "
+                                   "loaded");
   if (s_view_class) {
     s_view_ctor = mono_class_get_method_from_name(s_view_class, ".ctor", 0);
     s_create_devkit =
@@ -202,8 +209,30 @@ void Install() {
                      s_label_expired;
   LOG_INFO("[DEVKIT] DebugInfoView=%p ready=%d",
            static_cast<void *>(s_view_class), ready ? 1 : 0);
-  if (!ready)
+  if (!ready && s_view_class) {
+    std::string missing;
+    const struct {
+      const void *member;
+      const char *name;
+    } members[] = {{s_view_ctor, ".ctor/0"},
+                   {s_create_devkit, "createDevKitPanel/0"},
+                   {s_create_expired, "createExpiredPanel/0"},
+                   {s_update, "updateDevKitPanel/0"},
+                   {s_panel_info, "m_panel"},
+                   {s_panel_expired, "m_panel_expired"},
+                   {s_label_expired, "m_label_expiredtext"}};
+    for (const auto &member : members)
+      if (!member.member)
+        missing += std::string(missing.empty() ? "" : ", ") + member.name;
+    X5Guard::Diag::Note(X5Guard::Diag::Kind::Method, "DebugInfoView members",
+                        false, "missing: " + missing);
+  }
+  if (!ready) {
+    X5Guard::Diag::FeatureOff("DevkitOverlay",
+                              s_view_class ? "DebugInfoView members missing"
+                                           : "DebugInfoView class missing");
     s_view_class = nullptr;
+  }
 }
 
 void Refresh() { s_refresh = true; }

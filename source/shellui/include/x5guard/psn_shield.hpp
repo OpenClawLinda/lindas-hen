@@ -19,7 +19,9 @@ namespace X5Guard::PsnShield {
 bool WantsApp(const std::string &app);
 const char *InjectedScript();
 /* The script runs only once this has been evaluated before it. */
-/* The script's settings for the app whose executor is named `app`. */
+/* The script's settings for the app whose executor is named `app`: the
+   overlay flag and the app's short name, which names the shapes the script
+   reports to x5Guard's diagnostics ("rnps-settings: UpdateChecker"). */
 std::string ScriptConfig(const std::string &app);
 
 /* Once per frame on the UI thread (shell_features BeforeNativeFrame). */

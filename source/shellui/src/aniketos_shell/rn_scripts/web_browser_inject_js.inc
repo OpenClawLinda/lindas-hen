@@ -25,10 +25,17 @@ R"JS((function () {
   function log(message) {
     try { console.log('ANIKETOS web ' + message); } catch (e) {}
   }
+  /* x5Guard diagnostics (diag_prelude_js.inc): every shape looked for */
+  var diag = (globalThis.__aniketosDiag || function () {
+    var f = function () {};
+    f.summary = f;
+    return f;
+  })('WebTiles');
   /* listed once in the alive line, not a log line each */
   function once(name) {
     if (B.seen[name]) return false;
     B.seen[name] = true;
+    diag(name, true);
     return true;
   }
   function own(o, name) {
@@ -187,6 +194,7 @@ R"JS((function () {
         typeof mount !== 'function' || typeof update !== 'function')
       return;
     proto.__aniketos = true;
+    diag('card class', true, 'cardMenuHandler module, default class');
     proto.componentDidMount = function () {
       var result = mount.apply(this, arguments);
       try { adopt(this); } catch (e) { log('mount: ' + e); }
@@ -293,8 +301,10 @@ R"JS((function () {
     if (!isObject(o)) return;
     try {
       if (!B.React && typeof own(o, 'createElement') === 'function' &&
-          typeof own(o, 'cloneElement') === 'function')
+          typeof own(o, 'cloneElement') === 'function') {
         B.React = o;
+        diag('React', true, 'createElement, cloneElement');
+      }
       patchJsx(o);
       patchKeyGuide(o);
       patchCard(o);
@@ -313,9 +323,13 @@ R"JS((function () {
         return result;
       };
     };
+    var count = 0;
     for (var id in factories)
-      if (typeof factories[id] === 'function')
+      if (typeof factories[id] === 'function') {
         factories[id] = wrap(factories[id]);
+        count++;
+      }
+    diag('webpack require', true, count + ' module factories');
   }
   Function.prototype.call = function (thisArg, module, exports, require) {
     if (!hooked && arguments.length === 4 && typeof require === 'function' &&
@@ -323,7 +337,10 @@ R"JS((function () {
         exports === thisArg && require.m && require.c) {
       hooked = true;
       Function.prototype.call = originalCall;
-      try { hookRequire(require); } catch (e) { log('hook failed: ' + e); }
+      try { hookRequire(require); } catch (e) {
+        log('hook failed: ' + e);
+        diag('webpack require', false, 'factory table not wrapped: ' + e);
+      }
       var result = originalCall.call(this, thisArg, module, exports, require);
       scan(module);
       return result;
@@ -333,6 +350,9 @@ R"JS((function () {
 
   /* The app up and drawing: the native side stops counting this start. */
   setTimeout(function () {
+    /* the browser's own modules come when a browser card is opened */
+    diag.summary(['webpack require', 'React', 'jsx', 'root'],
+                 ['card class', 'menu', 'card', 'guide']);
     log('alive patched=' + JSON.stringify(B.seen) + ' hooked=' + hooked);
   }, 8000);
   log('installed');

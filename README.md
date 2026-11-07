@@ -260,6 +260,14 @@ was blocked, with the system's warning sound. **Guard alerts** turns the banner 
 attempts it stopped since the HEN started and the last one. Every block is
 also written to `/data/AniketosHEN/x5guard.log`.
 
+**Diagnostics** (**Toolbox → x5Guard™ → Diagnostics**) shows how many system
+parts AniketosHEN looked for and which ones it could not find on your
+firmware. If something does not work and you are asked for a report, open the
+page and choose **Send report**: it sends the list of what is missing, with
+your firmware and console model and scrubbed of IDs, through the same relay
+as error reports. Nothing is sent unless you choose it. The report is kept in
+`/data/AniketosHEN/x5guard_diag.json`.
+
 [nanoDNS](https://github.com/drakmor/nanoDNS) (in the Payload Manager
 catalog) already keeps the console off PSN's servers; x5Guard™ is about the
 interface, so nobody signs in or starts an update by accident. It works only
@@ -560,6 +568,8 @@ and are best changed from the menu itself.
 | `/data/AniketosHEN/reports/` | Scrubbed error reports |
 | `/data/AniketosHEN/pin_lock` | Salted hash of the PIN lock's PIN (delete it to turn the lock off) |
 | `/data/AniketosHEN/x5guard.log` | What x5Guard™ blocked (size-capped) |
+| `/data/AniketosHEN/x5guard_diag.json` | x5Guard™ Diagnostics report: firmware, model, and what was not found per feature |
+| `/data/AniketosHEN/x5guard_diag.log` | x5Guard™ Diagnostics log of every lookup that missed (size-capped) |
 | `/data/AniketosHEN/kstuff.elf` | Optional runtime override with priority over the embedded `kstuff` |
 | `/data/AniketosHEN/AniketosHEN.log` | Main runtime log |
 | `/data/AniketosHEN/AniketosHEN_crash.log`, `AniketosHEN_util_crash.log` | Preserved signal and backtrace logs |

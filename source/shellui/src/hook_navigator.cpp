@@ -5,6 +5,7 @@
 #include "debug_settings_route_runtime.hpp"
 #include "ipc.hpp"
 #include "external_symbols.hpp"
+#include "x5guard/diag.hpp"
 #include <chrono>
 #include <string>
 
@@ -102,6 +103,8 @@ static void navigate_legacy_debug_settings(const char *reason) {
   }
 
   LOG_ERROR("[DBG-NAV] BootHelper missing; fallback GoToURI (%s)", reason);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Detour, "BootHelper.Boot", false,
+                      "neither overload hooked; GoToURI fallback", "Toolbox");
   GoToURI(shellui_debug_settings_toolbox_uri_simple());
 }
 

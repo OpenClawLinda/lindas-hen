@@ -32,12 +32,15 @@ along with this program; see the file COPYING. If not, see
 #include "toolbox_i18n.hpp"
 #include "ucred.h"
 #include "webserver.hpp"
+#include "x5guard/diag.hpp"
 #include "x5guard/native_shields.hpp"
 
 #include <onion/notify.h>
 #include <onion/proc_query.h>
 #include <onion/ready.h>
 
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
 #include <string>
@@ -138,20 +141,51 @@ struct AuthIdGuard {
 // Detour helpers
 // ---------------------------------------------------------------------------
 
+namespace Diag = X5Guard::Diag;
+
+/* The hook prx is installing, so the observer can name it; any other caller's
+   detour is named by its address (and its component, from the Diag scope). */
+std::atomic<uint64_t> g_named_target{0};
+const char* g_named_hook = nullptr;
+
+void name_next_detour(const char* name, uint64_t target) {
+  g_named_hook = name;
+  g_named_target.store(target, std::memory_order_release);
+}
+
+/* libonion_detour's observer: every InstallDetour/DetourFunction result. */
+void note_detour(uint64_t address, int ok, const char* reason) {
+  char what[96];
+  if (address && g_named_target.load(std::memory_order_acquire) == address)
+    std::snprintf(what, sizeof(what), "detour %s", g_named_hook);
+  else
+    std::snprintf(what, sizeof(what), "detour %#lx",
+                  static_cast<unsigned long>(address));
+  Diag::Note(Diag::Kind::Detour, what, ok != 0, reason ? reason : "");
+}
+
 template <typename Fn>
 bool install_detour(const char* name, uint64_t target, void* hook, Fn& out_orig,
                     bool required) {
   if (!target) {
     LOG_ERROR("Hook target missing: %s", name);
-    if (required)
+    Diag::Note(Diag::Kind::Symbol, name, false, "hook target address is null");
+    if (required) {
       notify("notify.hook.target");
+      Diag::FeatureOff(Diag::Component(),
+                       std::string("required hook target missing: ") + name);
+    }
     return !required;
   }
 
+  name_next_detour(name, target);
   if (!InstallDetour(target, hook, reinterpret_cast<void**>(&out_orig))) {
     LOG_ERROR("Detour failed: %s", name);
-    if (required)
+    if (required) {
       notify("notify.hook.install");
+      Diag::FeatureOff(Diag::Component(),
+                       std::string("required detour failed: ") + name);
+    }
     return !required;
   }
 
@@ -454,14 +488,16 @@ bool load_shell_images(ShellImages& out) {
 bool resolve_game_container(MonoImage* app_system) {
   MonoClass* layer_manager =
       mono_class_from_name(app_system, "Sce.Vsh.ShellUI.AppSystem", "LayerManager");
-  if (!layer_manager) {
+  if (!Diag::Note(Diag::Kind::Class, "Sce.Vsh.ShellUI.AppSystem.LayerManager",
+                  layer_manager != nullptr, "not in Sce.Vsh.ShellUI.AppSystem.dll")) {
     notify("notify.hook.layer_manager");
     return false;
   }
 
   MonoMethod* find =
       mono_class_get_method_from_name(layer_manager, "FindContainerSceneByPath", 1);
-  if (!find) {
+  if (!Diag::Note(Diag::Kind::Method, "LayerManager.FindContainerSceneByPath/1",
+                  find != nullptr, "class found, no such method/1")) {
     notify("notify.hook.find_scene");
     return false;
   }
@@ -505,17 +541,25 @@ bool install_mono_hook(const MonoHookSpec& h) {
   const uint64_t addr =
       Get_Address_of_Method(h.image, h.name_space, h.klass, h.method, h.argc);
   if (!addr) {
+    /* The miss and its evidence are noted by Get_Address_of_Method. */
     LOG_ERROR("Hook target missing: %s", h.name);
-    if (h.required)
+    if (h.required) {
       notify("notify.hook.target");
+      Diag::FeatureOff(Diag::Component(),
+                       std::string("required hook target missing: ") + h.name);
+    }
     return !h.required;
   }
   LOG_DEBUG("Installing mono hook: %s target=%#02lx hook=%p", h.name, addr,
               h.hook);
+  name_next_detour(h.name, addr);
   if (!InstallDetour(addr, h.hook, h.orig)) {
     LOG_ERROR("Detour failed: %s", h.name);
-    if (h.required)
+    if (h.required) {
       notify("notify.hook.install");
+      Diag::FeatureOff(Diag::Component(),
+                       std::string("required detour failed: ") + h.name);
+    }
     return !h.required;
   }
   return true;
@@ -529,12 +573,14 @@ bool install_optional_diag(const char* tag, MonoImage* image, const char* ns,
     LOG_ERROR("%s not found", tag);
     return false;
   }
+  name_next_detour(tag, addr);
   const bool installed = InstallDetour(addr, hook, orig);
   LOG_DEBUG(installed ? "%s hooked" : "%s failed to detour", tag);
   return installed;
 }
 
 bool install_hooks(const ShellImages& img) {
+  Diag::Scope scope("CoreHooks");
   char probe[kMprotectProbeSize];
   has_hv_bypass = (sceKernelMprotect(probe, sizeof(probe), kProtRwx) == 0);
   LOG_DEBUG("has_hv_bypass=%d (mprotect for detours)", has_hv_bypass ? 1 : 0);
@@ -542,8 +588,10 @@ bool install_hooks(const ShellImages& img) {
   Patch_Main_thread_Check(img.core);
 
   // --- Native (required) ---
-  if (!sceRegMgrGetInt) {
+  if (!Diag::Note(Diag::Kind::Symbol, "libSceRegMgr:sceRegMgrGetInt",
+                  sceRegMgrGetInt != nullptr, "dlsym returned null")) {
     notify("notify.hook.regmgr");
+    Diag::FeatureOff("CoreHooks", "sceRegMgrGetInt not resolved");
     return false;
   }
   if (!install_detour_native("sceRegMgrGetInt",
@@ -609,10 +657,18 @@ bool install_hooks(const ShellImages& img) {
       reinterpret_cast<void*>(&ReactNavigatorManager_UpdateNavigationState_Hook),
       reinterpret_cast<void**>(&ReactNavigatorManager_UpdateNavigationState_Orig));
 
-  install_homeui_top_nav_hooks(img.react_pui);
-
-  ShellFeatures::Install(img.react_pui, img.pui);
-  X5Guard::InstallNativeShields();
+  {
+    Diag::Scope s("HomeTopNav");
+    install_homeui_top_nav_hooks(img.react_pui);
+  }
+  {
+    Diag::Scope s("ShellFeatures");
+    ShellFeatures::Install(img.react_pui, img.pui);
+  }
+  {
+    Diag::Scope s("NativeShields");
+    X5Guard::InstallNativeShields();
+  }
 
   (void)install_optional_diag(
       "[DBG-GETMODEL] GetModel", img.rn_shell, "ReactNative.Modules.ShellUI.Settings",
@@ -622,66 +678,105 @@ bool install_hooks(const ShellImages& img) {
 
   // --- LncUtil (optional image) ---
   if (img.lnc) {
+    Diag::Scope s("LncUtil");
     (void)install_mono_hook(
         {"LncUtilWrapper.LaunchApp", img.lnc, "Sce.Vsh.LncUtil", "LncUtilWrapper",
          "LaunchApp", 4, reinterpret_cast<void*>(&LaunchApp),
          reinterpret_cast<void**>(&LaunchApp_orig), false});
     const uint64_t kill_addr = Get_Address_of_Method(
         img.lnc, "Sce.Vsh.LncUtil", "LncUtilWrapper", "KillAppWithReason", 2);
-    if (kill_addr &&
-        !DetourFunction(kill_addr, reinterpret_cast<void*>(&KillAppWithReason_Hook)))
-      notify("notify.hook.kill_app");
+    if (kill_addr) {
+      name_next_detour("LncUtilWrapper.KillAppWithReason", kill_addr);
+      if (!DetourFunction(kill_addr,
+                          reinterpret_cast<void*>(&KillAppWithReason_Hook))) {
+        notify("notify.hook.kill_app");
+        Diag::FeatureOff("LncUtil", "KillAppWithReason detour failed");
+      }
+    }
+  } else {
+    Diag::FeatureOff("LncUtil", "Sce.Vsh.LncUtilWrapper.dll not loaded");
   }
 
   // --- RNPS bundle decrypt path ---
-  if (!ioctl) {
-    notify("notify.hook.rnps_find");
-    return false;
-  }
-  LOG_DEBUG("Found ioctl at %p", reinterpret_cast<void *>(ioctl));
-  if (!DetourFunction(reinterpret_cast<uintptr_t>(ioctl),
-                      reinterpret_cast<void*>(&ioctl_hook))) {
-    notify("notify.hook.rnps_detour");
-    return false;
+  {
+    Diag::Scope s("RnpsDecrypt");
+    if (!Diag::Note(Diag::Kind::Symbol, "libkernel:ioctl", ioctl != nullptr,
+                    "dlsym returned null")) {
+      notify("notify.hook.rnps_find");
+      Diag::FeatureOff("RnpsDecrypt", "ioctl not resolved: ShellUI module stops");
+      return false;
+    }
+    LOG_DEBUG("Found ioctl at %p", reinterpret_cast<void *>(ioctl));
+    name_next_detour("ioctl", reinterpret_cast<uintptr_t>(ioctl));
+    if (!DetourFunction(reinterpret_cast<uintptr_t>(ioctl),
+                        reinterpret_cast<void*>(&ioctl_hook))) {
+      notify("notify.hook.rnps_detour");
+      Diag::FeatureOff("RnpsDecrypt", "ioctl detour failed: ShellUI module stops");
+      return false;
+    }
   }
   LOG_DEBUG("Detoured ioctl to ioctl_hook");
 
   // --- BootHelper.Boot: 3-arg then 2-arg ---
-  if (!install_mono_hook({"BootHelper.Boot(3)", img.app_system, "Sce.Vsh.ShellUI.AppSystem",
-                          "BootHelper", "Boot", 3, reinterpret_cast<void*>(&uri_boot_hook),
-                          reinterpret_cast<void**>(&boot_orig), false}) ||
-      !boot_orig) {
-    if (!install_mono_hook(
-            {"BootHelper.Boot(2)", img.app_system, "Sce.Vsh.ShellUI.AppSystem",
-             "BootHelper", "Boot", 2, reinterpret_cast<void*>(&uri_boot_hook_2),
-             reinterpret_cast<void**>(&boot_orig_2), false}) ||
-        !boot_orig_2)
-      notify("notify.hook.boot");
+  {
+    Diag::Scope boot_scope("BootHook");
+    bool boot3 = false;
+    {
+      Diag::Probe probe; /* /2 is the fallback */
+      boot3 = install_mono_hook({"BootHelper.Boot(3)", img.app_system, "Sce.Vsh.ShellUI.AppSystem",
+                            "BootHelper", "Boot", 3, reinterpret_cast<void*>(&uri_boot_hook),
+                            reinterpret_cast<void**>(&boot_orig), false}) &&
+              boot_orig;
+    }
+    if (!boot3) {
+      if (!install_mono_hook(
+              {"BootHelper.Boot(2)", img.app_system, "Sce.Vsh.ShellUI.AppSystem",
+               "BootHelper", "Boot", 2, reinterpret_cast<void*>(&uri_boot_hook_2),
+               reinterpret_cast<void**>(&boot_orig_2), false}) ||
+          !boot_orig_2) {
+        notify("notify.hook.boot");
+        Diag::FeatureOff("BootHook", "BootHelper.Boot/3 and /2 both failed");
+      }
+    }
   }
 
   // --- CaptureScreen: 4-arg then 5-arg ---
-  if (!install_mono_hook(
-          {"CaptureScreen(4)", img.capture_menu, "Sce.Vsh.ShellUI.CaptureMenu",
-           "CaptureController", "CaptureScreen", 4,
-           reinterpret_cast<void*>(&CaptureScreen_old),
-           reinterpret_cast<void**>(&CaptureScreen_orig_old), false}) ||
-      !CaptureScreen_orig_old) {
-    if (!install_mono_hook(
-            {"CaptureScreen(5)", img.capture_menu, "Sce.Vsh.ShellUI.CaptureMenu",
-             "CaptureController", "CaptureScreen", 5,
-             reinterpret_cast<void*>(&CaptureScreen_new),
-             reinterpret_cast<void**>(&CaptureScreen_orig_new), false}) ||
-        !CaptureScreen_orig_new)
-      notify("notify.hook.capture");
+  {
+    Diag::Scope capture_scope("Capture");
+    bool capture4 = false;
+    {
+      Diag::Probe probe; /* /5 is the fallback */
+      capture4 = install_mono_hook(
+            {"CaptureScreen(4)", img.capture_menu, "Sce.Vsh.ShellUI.CaptureMenu",
+             "CaptureController", "CaptureScreen", 4,
+             reinterpret_cast<void*>(&CaptureScreen_old),
+             reinterpret_cast<void**>(&CaptureScreen_orig_old), false}) &&
+                 CaptureScreen_orig_old;
+    }
+    if (!capture4) {
+      if (!install_mono_hook(
+              {"CaptureScreen(5)", img.capture_menu, "Sce.Vsh.ShellUI.CaptureMenu",
+               "CaptureController", "CaptureScreen", 5,
+               reinterpret_cast<void*>(&CaptureScreen_new),
+               reinterpret_cast<void**>(&CaptureScreen_orig_new), false}) ||
+          !CaptureScreen_orig_new) {
+        notify("notify.hook.capture");
+        Diag::FeatureOff("Capture", "CaptureController.CaptureScreen/4 and /5 both failed");
+      }
+    }
   }
 
   // --- GetManifestResourceStream (class name differs on 3.xx) ---
   {
+    Diag::Scope s("ResourceStream");
     const char* klass = is_3xx ? "Assembly" : "RuntimeAssembly";
     const uint64_t method = Get_Address_of_Method(
         img.mscorlib, "System.Reflection", klass, "GetManifestResourceStream", 1);
     if (!method) {
       notify("notify.hook.master");
+      Diag::FeatureOff("ResourceStream",
+                       std::string("System.Reflection.") + klass +
+                           ".GetManifestResourceStream/1 missing: ShellUI module stops");
       return false;
     }
     (void)install_mono_hook(
@@ -696,10 +791,16 @@ bool install_hooks(const ShellImages& img) {
    * ready. Keeping this last prevents the UI thread from entering Onion code
    * while the installer is still compiling and committing other Mono hooks.
    */
-  (void)install_mono_hook(
-      {"PUI.Application.Update", img.pui, "Sce.PlayStation.PUI",
-       "Application", "Update", 0, reinterpret_cast<void*>(&OnRender_Hook),
-       reinterpret_cast<void**>(&OnRender_orig), false});
+  {
+    Diag::Scope s("OnRender");
+    if (!install_mono_hook(
+            {"PUI.Application.Update", img.pui, "Sce.PlayStation.PUI",
+             "Application", "Update", 0, reinterpret_cast<void*>(&OnRender_Hook),
+             reinterpret_cast<void**>(&OnRender_orig), false}) ||
+        !OnRender_orig)
+      Diag::FeatureOff("OnRender", "PUI.Application.Update hook failed: "
+                                   "every per-frame feature is off");
+  }
 
   return true;
 }
@@ -723,6 +824,14 @@ void setup_proc_hooks() {
                    ? sceSystemServiceGetAppIdOfRunningBigApp()
                    : -1;
       });
+}
+
+/* The ShellUI module gives up: say why in the log and the report, now, since
+   the per-frame tick that writes the report never starts. */
+int start_failed(const char* reason) {
+  Diag::FeatureOff("ShellUI", reason);
+  (void)Diag::WriteReport();
+  return -1;
 }
 
 void run_keep_alive() {
@@ -761,9 +870,12 @@ int main(int argc, char const* argv[]) {
   LOG_INFO("=========== " ONION_DIST_NAME " ShellUI module starting ===========");
   ConsoleExports::LogResolved();
   LOG_DEBUG("Starting ShellUI Module ....");
+  /* Every detour from here on, ours or a feature's, is noted. */
+  onion_detour_set_observer(&note_detour);
+  Diag::Scope start_scope("ShellUI");
 
   if (!resolve_mono_symbols(pid))
-    return -1;
+    return start_failed("libmonosgen symbols missing");
 
   init_resource_names();
 
@@ -780,42 +892,47 @@ int main(int argc, char const* argv[]) {
               shellui_debug_settings_uses_old_route() ? "Yes" : "No");
 
   if (!mono_get_root_domain)
-    return -1;
+    return start_failed("mono_get_root_domain missing");
 
   LOG_DEBUG("loading settings");
   if (!LoadSettings()) {
     LOG_ERROR("Failed to load settings");
-    return -1;
+    return start_failed("settings could not be loaded");
   }
   LOG_DEBUG("Settings loaded successfully");
 
   Root_Domain = mono_get_root_domain();
   if (!Root_Domain) {
     LOG_ERROR("failed to get shellui root domain");
-    return -1;
+    return start_failed("no root domain");
   }
   LOG_DEBUG("Shellui Root Domain: %p", static_cast<void *>(Root_Domain));
   mono_thread_attach(Root_Domain);
 
   if (!init_version_string(sw))
-    return -1;
+    return start_failed("version string could not be set");
 
   ShellImages images;
   if (!load_shell_images(images))
-    return -1;
+    return start_failed("a required assembly image is missing");
   if (!resolve_game_container(images.app_system))
-    return -1;
+    return start_failed("LayerManager Game container scene not found");
 
   /* Shell Menu (L1+R3). Optional: a ShellUI build it cannot bind to must not
      stop the Toolbox from loading, so a failure only disables the menu. */
-  const bool shell_menu_ready =
-      AniketosShell::Initialize(images.app_system, images.pui);
+  bool shell_menu_ready = false;
+  {
+    Diag::Scope s("ShellMenu");
+    shell_menu_ready = AniketosShell::Initialize(images.app_system, images.pui);
+    if (!shell_menu_ready)
+      Diag::FeatureOff("ShellMenu", "AniketosShell::Initialize failed");
+  }
 
   LOG_DEBUG("Starting hooking...");
   shellui_hooks_begin_install();
   if (!install_hooks(images)) {
     shellui_hooks_publish_failed();
-    return -1;
+    return start_failed("a required hook could not be installed");
   }
 
   LOG_DEBUG("Performing Magic ....");

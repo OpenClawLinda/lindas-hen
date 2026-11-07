@@ -10,6 +10,7 @@
 #include "aniketos_shell/system_ui/pin_lock.hpp"
 #include "aniketos_shell/hardware/telemetry.hpp"
 #include "aniketos_ui/monotonic_clock.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/platform.h>
 
@@ -136,6 +137,8 @@ bool Initialize(MonoImage *app_system, MonoImage *pui) {
   ShellMenu::Initialize();
   if (!s_scene.Initialize(app_system, pui)) {
     LOG_WARN("Shell Menu unavailable: host classes not resolved");
+    X5Guard::Diag::FeatureOff("ShellMenu",
+                              "host scene classes not resolved (see HostScene)");
     return false;
   }
 

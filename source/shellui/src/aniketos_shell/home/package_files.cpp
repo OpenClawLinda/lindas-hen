@@ -1,6 +1,7 @@
 #include "aniketos_shell/home/package_files.hpp"
 
 #include "aniketos_ui/small_file.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/distribution.h>
 
@@ -407,14 +408,22 @@ std::string Label(const std::string &place, const std::string &path) {
 }
 
 int Install(const std::string &path) {
+  X5Guard::Diag::Scope scope("PackageInstall");
   const uint32_t module = app_inst_util_module();
-  if (!module)
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol, "libSceAppInstUtil.sprx",
+                           module != 0, "not loaded and could not be loaded"))
     return -1;
   const auto initialize = reinterpret_cast<int (*)()>(
       find_symbol(module, "sceAppInstUtilInitialize"));
   const auto install = reinterpret_cast<int (*)(
       MetaInfo *, SceAppInstallPkgInfo *, PlayGoInfo *)>(
       find_symbol(module, "sceAppInstUtilInstallByPackage"));
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol,
+                      "libSceAppInstUtil: sceAppInstUtilInitialize",
+                      initialize != nullptr);
+  X5Guard::Diag::Note(X5Guard::Diag::Kind::Symbol,
+                      "libSceAppInstUtil: sceAppInstUtilInstallByPackage",
+                      install != nullptr);
   if (!initialize || !install)
     return -1;
   /* ShellUI may have done this already: a real failure shows in the install */

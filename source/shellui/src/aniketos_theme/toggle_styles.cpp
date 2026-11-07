@@ -7,6 +7,7 @@
 
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 
@@ -536,9 +537,15 @@ void strip_fill(Tracked &entry, MonoObject *fill) {
 } // namespace
 
 void Install(MonoImage *pui) {
+  X5Guard::Diag::Scope scope("ToggleStyles");
   s_panel_class = pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI.UI3",
                                              "Panel")
                       : nullptr;
+  if (!X5Guard::Diag::Note(X5Guard::Diag::Kind::Class,
+                           "Sce.PlayStation.PUI.UI3.Panel",
+                           s_panel_class != nullptr,
+                           pui ? "not in PUI" : "PUI image not loaded"))
+    X5Guard::Diag::FeatureOff("ToggleStyles", "UI3.Panel class not found");
   LOG_INFO("[TOGGLES] panel class=%d styles=%zu", s_panel_class ? 1 : 0,
            styles().size());
 }
