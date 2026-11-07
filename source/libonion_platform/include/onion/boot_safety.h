@@ -21,8 +21,13 @@
  *   A reload in the same session (no restart in between) keeps the level: it
  *   is the normal way to restart the stack and says nothing about a crash.
  *   So does a start the user ended before "running" by putting the console
- *   in rest mode, turning it off or restarting it (marked "ended" by the
- *   daemon when the system leaves its working state).
+ *   in rest mode, turning it off or restarting it (marked "ended" by util and
+ *   the daemon when the system leaves its working state; util runs at every
+ *   level), or by unloading the stack from the menu (marked by the daemon).
+ *
+ *   The state also keeps when the start in progress began (console uptime,
+ *   the clock of the log lines, and wall time), so the report about it can
+ *   tell its log lines from those of earlier starts.
  */
 #pragma once
 
@@ -62,6 +67,10 @@ typedef struct OnionBootGuard {
   bool previous_unfinished;  /* the previous start never reached "running" */
   bool previous_rebooted;    /* ... and the console restarted since */
   bool previous_ended;       /* the previous start was ended on purpose */
+  /* When the previous start began: console uptime in seconds and unix time;
+   * -1 when its state does not say (written by an older build). */
+  long long previous_began_uptime;
+  long long previous_began_time;
 } OnionBootGuard;
 
 enum {

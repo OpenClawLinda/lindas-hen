@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef struct Paths {
@@ -254,6 +255,40 @@ static int test_raised_level_alone_is_no_failed_start(void) {
   return 0;
 }
 
+/* The report names where the failed start sits in the log tails. */
+static int test_unfinished_start_keeps_when_it_began(void) {
+  Paths p;
+  TEST_ASSERT_TRUE(make_paths(&p));
+  OnionBootGuard guard;
+  const long long before = (long long)time(NULL);
+  struct timespec uptime;
+  TEST_ASSERT_TRUE(clock_gettime(CLOCK_MONOTONIC, &uptime) == 0);
+  TEST_ASSERT_TRUE(onion_boot_guard_begin(p.state, p.session, &guard));
+  TEST_ASSERT_TRUE(guard.previous_began_uptime == -1); /* no previous start */
+  restart(&p);
+  TEST_ASSERT_TRUE(onion_boot_guard_begin(p.state, p.session, &guard));
+  TEST_ASSERT_TRUE(guard.previous_unfinished && guard.previous_rebooted);
+  TEST_ASSERT_TRUE(guard.previous_began_uptime >= (long long)uptime.tv_sec);
+  TEST_ASSERT_TRUE(guard.previous_began_uptime <= (long long)uptime.tv_sec + 5);
+  TEST_ASSERT_TRUE(guard.previous_began_time >= before);
+  TEST_ASSERT_TRUE(guard.previous_began_time <= (long long)time(NULL));
+
+  /* A state written by an older build has no such lines: unknown, and its
+   * level and phase still read as before. */
+  FILE *file = fopen(p.state, "wb");
+  TEST_ASSERT_TRUE(file != NULL);
+  fputs("level=1\nphase=starting\n", file);
+  fclose(file);
+  restart(&p);
+  TEST_ASSERT_TRUE(onion_boot_guard_begin(p.state, p.session, &guard));
+  TEST_ASSERT_TRUE(guard.previous_began_uptime == -1);
+  TEST_ASSERT_TRUE(guard.previous_began_time == -1);
+  TEST_ASSERT_TRUE(guard.previous_unfinished);
+  TEST_ASSERT_EQ_INT(ONION_BOOT_MINIMAL, guard.level);
+  remove_paths(&p);
+  return 0;
+}
+
 static int test_state_write_syncs_its_directory(void) {
   Paths p;
   TEST_ASSERT_TRUE(make_paths(&p));
@@ -307,6 +342,8 @@ int test_boot_safety_suite(void) {
                              test_power_action_after_running_changes_nothing);
   failures += onion_test_run("boot_level_raised_is_no_failed_start",
                              test_raised_level_alone_is_no_failed_start);
+  failures += onion_test_run("boot_level_unfinished_start_began",
+                             test_unfinished_start_keeps_when_it_began);
   failures += onion_test_run("boot_state_syncs_directory",
                              test_state_write_syncs_its_directory);
   failures += onion_test_run("boot_level_garbage_state",

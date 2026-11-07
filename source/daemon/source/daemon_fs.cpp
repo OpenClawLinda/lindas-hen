@@ -5,6 +5,7 @@
 #include "plugin_manager_runtime.hpp"
 #include "app_lifecycle_runtime.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
+#include <onion/boot_safety.h>
 #include <onion/distribution.h>
 #include <onion/platform.h>
 #include <onion/proc_query.h>
@@ -332,6 +333,10 @@ void cmd_restart_shellui(void) {
    * relaunch :9020 or util after teardown begins. Then stop IPC and kill util.
    */
   g_stack_shutting_down.store(true, std::memory_order_release);
+  /* Unloaded on purpose: a restart after this, with nothing left to see it,
+     must not count this start as one that crashed. */
+  if (!onion_boot_guard_mark_ended(ONION_BOOT_STATE_PATH))
+    LOG_WARN("could not record the unload for the boot guard");
   is_handler_enabled = false;
   onion::daemon::plugins::stop();
   onion::daemon::app_lifecycle::stop();

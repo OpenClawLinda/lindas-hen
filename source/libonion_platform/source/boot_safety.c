@@ -14,6 +14,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { kStateMaxBytes = 256, kPathMax = 1024 };
@@ -162,24 +163,27 @@ typedef struct BootState {
   int level;
   bool running;
   bool ended; /* stopped on purpose before "running" */
+  long long began_uptime; /* -1: not recorded */
+  long long began_time;
 } BootState;
 
-static bool parse_int_after(const char *text, const char *key, int *out) {
+/* The decimal number after @key, -1 when there is none. Stops before it can
+ * overflow. */
+static long long number_after(const char *text, const char *key) {
   const char *at = strstr(text, key);
   if (!at)
-    return false;
+    return -1;
   at += strlen(key);
   if (*at < '0' || *at > '9')
-    return false;
-  int value = 0;
-  for (; *at >= '0' && *at <= '9' && value < 1000; ++at)
+    return -1;
+  long long value = 0;
+  for (; *at >= '0' && *at <= '9' && value < 100000000000000LL; ++at)
     value = value * 10 + (*at - '0');
-  *out = value;
-  return true;
+  return value;
 }
 
 static BootState read_state(const char *path) {
-  BootState state = {false, ONION_BOOT_NORMAL, true, false};
+  BootState state = {false, ONION_BOOT_NORMAL, true, false, -1, -1};
   const int fd = open(path, O_RDONLY | O_NOFOLLOW);
   if (fd < 0)
     return state;
@@ -193,13 +197,15 @@ static BootState read_state(const char *path) {
     return state;
   text[length] = '\0';
 
-  int level = 0;
-  if (!parse_int_after(text, "level=", &level))
+  const long long level = number_after(text, "level=");
+  if (level < 0)
     return state; /* unreadable: treat as a clean previous start */
   state.present = true;
-  state.level = level > ONION_BOOT_RECOVERY ? ONION_BOOT_RECOVERY : level;
+  state.level = level > ONION_BOOT_RECOVERY ? ONION_BOOT_RECOVERY : (int)level;
   state.running = strstr(text, "phase=running") != NULL;
   state.ended = strstr(text, "phase=ended") != NULL;
+  state.began_uptime = number_after(text, "began_uptime=");
+  state.began_time = number_after(text, "began_time=");
   return state;
 }
 
@@ -216,10 +222,16 @@ static void sync_parent(const char *path) {
   }
 }
 
-static bool write_state(const char *path, int level, const char *phase) {
+/* @began_uptime < 0 leaves out when the start began. */
+static bool write_state(const char *path, int level, const char *phase,
+                        long long began_uptime, long long began_time) {
   char text[kStateMaxBytes];
-  const int n = snprintf(text, sizeof(text), "level=%d\nphase=%s\n", level,
-                         phase);
+  const int n =
+      began_uptime < 0
+          ? snprintf(text, sizeof(text), "level=%d\nphase=%s\n", level, phase)
+          : snprintf(text, sizeof(text),
+                     "level=%d\nphase=%s\nbegan_uptime=%lld\nbegan_time=%lld\n",
+                     level, phase, began_uptime, began_time);
   if (n <= 0 || (size_t)n >= sizeof(text) || !make_parent(path) ||
       !write_file_atomic(path, text, (size_t)n))
     return false;
@@ -259,6 +271,8 @@ bool onion_boot_guard_begin(const char *state_path, const char *session_path,
   }
   out->previous = (onion_boot_level)previous.level;
   out->level = (onion_boot_level)level;
+  out->previous_began_uptime = previous.began_uptime;
+  out->previous_began_time = previous.began_time;
 
   if (!same_session && make_parent(session_path)) {
     const int fd =
@@ -266,7 +280,14 @@ bool onion_boot_guard_begin(const char *state_path, const char *session_path,
     if (fd >= 0)
       close(fd);
   }
-  return write_state(state_path, level, kPhaseStarting);
+  /* The log lines' clock (log.c), so a report can find this start in them. */
+  struct timespec uptime;
+  const long long now = (long long)time(NULL);
+  return write_state(state_path, level, kPhaseStarting,
+                     clock_gettime(CLOCK_MONOTONIC, &uptime) == 0
+                         ? (long long)uptime.tv_sec
+                         : -1,
+                     now);
 }
 
 bool onion_boot_guard_mark_ended(const char *state_path) {
@@ -275,7 +296,7 @@ bool onion_boot_guard_mark_ended(const char *state_path) {
   const BootState state = read_state(state_path);
   if (!state.present || state.running || state.ended)
     return true; /* nothing in progress: a finished start stays finished */
-  return write_state(state_path, state.level, kPhaseEnded);
+  return write_state(state_path, state.level, kPhaseEnded, -1, -1);
 }
 
 bool onion_boot_guard_mark_running(const char *state_path) {
@@ -284,5 +305,5 @@ bool onion_boot_guard_mark_running(const char *state_path) {
   const BootState state = read_state(state_path);
   if (state.present && state.running)
     return true; /* nothing to change: spare the write */
-  return write_state(state_path, state.level, kPhaseRunning);
+  return write_state(state_path, state.level, kPhaseRunning, -1, -1);
 }

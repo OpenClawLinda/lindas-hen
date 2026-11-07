@@ -11,6 +11,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <ctime>
 
 namespace {
 
@@ -135,6 +137,20 @@ onion_boot_level bootstrap_safety_begin(const char *firmware_text) {
           ONION_BOOT_RUNNING_AFTER_SECONDS, onion_boot_level_name(guard.level),
           level_effect(guard.level),
           firmware_text && firmware_text[0] ? firmware_text : "unknown");
+      /* The tails hold earlier starts too, often longer ones: name the
+         failed start's place in them (log lines are stamped with uptime). */
+      if (guard.previous_began_uptime >= 0) {
+        const size_t used = std::strlen(body);
+        const long long ago =
+            static_cast<long long>(std::time(nullptr)) -
+            guard.previous_began_time;
+        std::snprintf(body + used, kBodyBytes - used,
+                      "The failed start began at [%lld] (console uptime, as "
+                      "the log lines), %lld min before this start: lines "
+                      "before it are from earlier starts or console "
+                      "sessions.\n",
+                      guard.previous_began_uptime, ago / 60);
+      }
       for (const LogTail &tail : kTails)
         onion_report_append_tail(body, kBodyBytes, tail.label, tail.path,
                                  tail.bytes);

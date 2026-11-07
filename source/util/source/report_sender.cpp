@@ -33,6 +33,10 @@
 extern "C" {
 int sceUserServiceGetLoginUserIdList(int32_t *list);
 int sceUserServiceGetUserName(int user_id, char *name, size_t size);
+int sceKernelOpenEventFlag(intptr_t *event_flag, const char *name);
+int sceKernelPollEventFlag(intptr_t event_flag, uint64_t bits,
+                           unsigned int wait_mode, uint64_t *result);
+int sceKernelCloseEventFlag(intptr_t event_flag);
 }
 
 #ifndef ONION_REPORT_URL
@@ -293,16 +297,54 @@ void *diag_send_thread(void *) {
 }
 
 /* Autostart delays run up to 15 s a payload; this is far past any list. */
-constexpr int kBootstrapDoneWaitMs = 30 * 60 * 1000;
+constexpr int kBootstrapDoneWaitSeconds = 30 * 60;
+
+/* The system's state, read as the daemon reads it (daemon_power_state.cpp):
+   true while it is working. */
+bool system_working() {
+  static intptr_t flag = -1;
+  if (flag < 0 && sceKernelOpenEventFlag(&flag, "SceSystemStateMgrInfo") < 0) {
+    flag = -1;
+    return false;
+  }
+  uint64_t pattern = 0;
+  if (sceKernelPollEventFlag(flag, UINT64_MAX, 2 /* any bit */, &pattern) < 0) {
+    (void)sceKernelCloseEventFlag(flag); /* opened again next time */
+    flag = -1;
+    return false;
+  }
+  return (pattern & 0xffff) == 1000; /* SCE_SYSTEM_STATE_WORKING */
+}
+
+/* One second of the wait for "running". Leaving the working state (rest
+   mode, power-off, restart) ends the start on purpose: recorded here too, as
+   a recovery start has no daemon to do it. */
+void wait_second_watching_power(bool *was_working) {
+  if (system_working()) {
+    *was_working = true;
+  } else if (*was_working) {
+    *was_working = false;
+    if (!onion_boot_guard_mark_ended(ONION_BOOT_STATE_PATH))
+      LOG_WARN("could not record the power action for the boot guard");
+  }
+  sleep(1);
+}
 
 void *sender_thread(void *) {
   /* The clock starts when the last autostart payload went out, so a payload
      that brings the console down still counts as an unfinished start. A
      bootstrapper that never says so (an older one) costs the wait, then the
      start counts as running all the same: util is still alive. */
-  if (!onion_ready_wait(ONION_FLAG_BOOTSTRAP_DONE, kBootstrapDoneWaitMs, 1000))
+  bool was_working = false;
+  int waited = 0;
+  for (; waited < kBootstrapDoneWaitSeconds &&
+         !onion_ready_is_set(ONION_FLAG_BOOTSTRAP_DONE);
+       ++waited)
+    wait_second_watching_power(&was_working);
+  if (waited == kBootstrapDoneWaitSeconds)
     LOG_WARN("bootstrapper never reported done; marking the start anyway");
-  sleep(ONION_BOOT_RUNNING_AFTER_SECONDS);
+  for (int i = 0; i < ONION_BOOT_RUNNING_AFTER_SECONDS; ++i)
+    wait_second_watching_power(&was_working);
   /* The stack has been up this long: the start finished. */
   if (!onion_boot_guard_mark_running(ONION_BOOT_STATE_PATH))
     LOG_WARN("could not mark this start as running");
