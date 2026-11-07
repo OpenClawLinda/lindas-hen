@@ -135,13 +135,26 @@ int test_a_control_block_of_another_size_hides_no_frames() {
 }
 
 int test_a_gif_too_big_to_decode_is_turned_down() {
-  /* 921600 bytes a frame: 291 of them fit in 256 MiB */
-  TEST_ASSERT_TRUE(DecodeFits(inspect(gif(480, 480, 291))));
-  TEST_ASSERT_TRUE(!DecodeFits(inspect(gif(480, 480, 292))));
+  /* frames are decoded one at a time: 150 frames of 1080p in all */
+  TEST_ASSERT_TRUE(DecodeFits(inspect(gif(1000, 1000, 90))));
+  TEST_ASSERT_TRUE(DecodeFits(inspect(gif(1920, 1080, 150))));
+  TEST_ASSERT_TRUE(!DecodeFits(inspect(gif(1920, 1080, 151))));
   TEST_ASSERT_TRUE(!DecodeFits(inspect(gif(65535, 65535, 1))));
   /* a few frames on a big canvas: stb's canvas alone would be 36 MB */
   TEST_ASSERT_TRUE(DecodeFits(inspect(gif(1920, 1080, 2))));
   TEST_ASSERT_TRUE(!DecodeFits(inspect(gif(2048, 2048, 1))));
+  return 0;
+}
+
+int test_only_a_picture_within_the_limits_is_loaded_as_is() {
+  TEST_ASSERT_TRUE(LoadsAsIs(inspect(gif(256, 256, 90)), true));
+  /* the 500x500 GIF that froze and crashed ShellUI */
+  TEST_ASSERT_TRUE(!LoadsAsIs(inspect(gif(500, 500, 60)), true));
+  TEST_ASSERT_TRUE(!LoadsAsIs(inspect(gif(256, 256, 151)), true));
+  TEST_ASSERT_TRUE(!LoadsAsIs(inspect(webp(498, 498, 40)), true));
+  /* frames past what was read are not counted */
+  TEST_ASSERT_TRUE(!LoadsAsIs(inspect(gif(256, 256, 90)), false));
+  TEST_ASSERT_TRUE(LoadsAsIs(inspect(gif(1920, 1080, 1)), false));
   return 0;
 }
 
@@ -195,6 +208,8 @@ extern "C" int test_avatar_image_suite(void) {
                              test_a_control_block_of_another_size_hides_no_frames);
   failures += onion_test_run("avatar_image.a_gif_too_big_to_decode_is_turned_down",
                              test_a_gif_too_big_to_decode_is_turned_down);
+  failures += onion_test_run("avatar_image.only_a_picture_within_the_limits_is_loaded_as_is",
+                             test_only_a_picture_within_the_limits_is_loaded_as_is);
   failures += onion_test_run("avatar_image.webp_size_and_frames",
                              test_webp_size_and_frames);
   failures += onion_test_run("avatar_image.a_wild_webp_chunk_length_stays_in_bounds",
