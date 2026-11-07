@@ -1,6 +1,7 @@
 #include "aniketos_shell/hardware/pad_speaker.hpp"
 
 #include "hooked_funcs.hpp"
+#include "x5guard/diag.hpp"
 
 #include <onion/log.h>
 #include <onion/settings.hpp>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <pthread.h>
@@ -25,6 +27,8 @@ int sceKernelCloseEventFlag(void *flag);
 
 namespace PadSpeaker {
 namespace {
+
+namespace Diag = X5Guard::Diag;
 
 constexpr int kPortPadSpeaker = 4;   /* sceAudioOutOpen port type */
 constexpr unsigned kFloatMono = 3;   /* sceAudioOutOpen data format */
@@ -95,20 +99,42 @@ const uint8_t *find_bytes(const uint8_t *from, size_t length, const void *needle
    formats "socket_audio_%d" (the socket the server hands the ring's fd
    over) and invokes server method 0x6e (0x6f on 13.42). Its code is
    execute-only, so the text is made readable for the search and set back
-   afterwards. */
-CaptureFn find_capture(uint32_t module) {
+   afterwards. `evidence` says how far the search got. */
+CaptureFn find_capture(uint32_t module, std::string &evidence) {
   using GetModuleInfoFn = int (*)(uint32_t handle, ModuleInfo *info);
   uint32_t kernel = 0;
-  if (kernel_dynlib_handle(getpid(), "libkernel_sys.sprx", &kernel) != 0 &&
-      kernel_dynlib_handle(getpid(), "libkernel.sprx", &kernel) != 0)
+  bool kernel_found = false;
+  {
+    Diag::Probe probe; /* libkernel.sprx is the fallback */
+    kernel_found = Diag::Note(
+        Diag::Kind::Other, "module libkernel_sys.sprx",
+        kernel_dynlib_handle(getpid(), "libkernel_sys.sprx", &kernel) == 0);
+  }
+  if (!kernel_found &&
+      !Diag::Note(Diag::Kind::Other, "module libkernel.sprx",
+                  kernel_dynlib_handle(getpid(), "libkernel.sprx", &kernel) == 0,
+                  "neither libkernel_sys.sprx nor libkernel.sprx has a handle")) {
+    evidence = "no libkernel handle";
     return nullptr;
+  }
   const auto get_info = reinterpret_cast<GetModuleInfoFn>(
       kernel_dynlib_dlsym(getpid(), kernel, "sceKernelGetModuleInfo"));
+  if (!Diag::Note(Diag::Kind::Symbol, "libkernel: sceKernelGetModuleInfo",
+                  get_info != nullptr, "libkernel handle found, not exported")) {
+    evidence = "no sceKernelGetModuleInfo";
+    return nullptr;
+  }
   ModuleInfo info{};
   info.size = sizeof(info);
-  if (!get_info || get_info(module, &info) != 0 || info.segment_count == 0 ||
-      info.segment_count > 4)
+  const int info_result = get_info(module, &info);
+  if (info_result != 0 || info.segment_count == 0 || info.segment_count > 4) {
+    char detail[96];
+    std::snprintf(detail, sizeof(detail),
+                  "sceKernelGetModuleInfo 0x%x, %u segments", info_result,
+                  info.segment_count);
+    evidence = detail;
     return nullptr;
+  }
   const uint8_t *text = nullptr, *name = nullptr;
   size_t text_size = 0;
   int text_prot = 0;
@@ -131,6 +157,8 @@ CaptureFn find_capture(uint32_t module) {
   s_text_busy = text && name && !readable;
   CaptureFn found = nullptr;
   const uint8_t *reference = nullptr;
+  bool prologue = false;
+  uint32_t last_esi = 0; /* the last mov esi, imm32 seen before a reference */
   for (size_t i = 0; readable && !found && i + 7 <= text_size; ++i) {
     /* lea reg, [rip + disp32] pointing at the name */
     if ((text[i] & 0xfb) != 0x48 || text[i + 1] != 0x8d ||
@@ -144,23 +172,43 @@ CaptureFn find_capture(uint32_t module) {
     for (size_t start = i; start > 0 && i - start < 0x400; --start) {
       if (std::memcmp(text + start, "\x55\x48\x89\xe5", 4) != 0)
         continue;
+      prologue = true;
       /* mov esi, <method>: 0x6e on 11.40, 0x6f on 13.42 (the server's
          method table grows), so any number from 0x6e up to 0xff */
-      for (size_t at = start; !found && at + 5 <= i; ++at)
-        if (text[at] == 0xbe && text[at + 1] >= 0x6e &&
+      for (size_t at = start; !found && at + 5 <= i; ++at) {
+        if (text[at] != 0xbe)
+          continue;
+        std::memcpy(&last_esi, text + at + 1, 4);
+        if (text[at + 1] >= 0x6e &&
             std::memcmp(text + at + 2, "\x00\x00\x00", 3) == 0)
           found = reinterpret_cast<CaptureFn>(const_cast<uint8_t *>(text + start));
+      }
       break;
     }
   }
   if (readable)
     (void)kernel_mprotect(getpid(), reinterpret_cast<intptr_t>(text),
                           text_size, text_prot);
-  if (!found) /* which step another firmware's library no longer matches */
-    LOG_WARN("[PADSPK] capture request not found: name=%p readable=%d "
-             "(%d) reference=%p",
-             static_cast<const void *>(name), readable, protect,
-             static_cast<const void *>(reference));
+  /* which step another firmware's library no longer matches */
+  char detail[128];
+  if (!text || !name)
+    std::snprintf(detail, sizeof(detail), "%s, %s",
+                  text ? "text found" : "no executable segment",
+                  name ? "string found" : "no socket_audio_%d string");
+  else if (!readable)
+    std::snprintf(detail, sizeof(detail),
+                  "string found, text not readable (mprotect 0x%x)", protect);
+  else if (!reference)
+    std::snprintf(detail, sizeof(detail), "string found, no lea references it");
+  else if (!prologue)
+    std::snprintf(detail, sizeof(detail),
+                  "string found, lea found, no prologue within 0x400");
+  else
+    std::snprintf(detail, sizeof(detail),
+                  "string found, lea found, prologue found, no mov esi >= 0x6e "
+                  "(last mov esi 0x%x)",
+                  last_esi);
+  evidence = detail;
   return found;
 }
 
@@ -172,9 +220,15 @@ bool resolve() {
     return false;
   s_resolve_at = now + 5;
   s_resolved = true;
+  Diag::Scope scope("PadSpeaker");
   uint32_t module = 0;
-  if (kernel_dynlib_handle(getpid(), "libSceAudioOut.sprx", &module) != 0)
+  if (!Diag::Note(Diag::Kind::Other, "module libSceAudioOut.sprx",
+                  kernel_dynlib_handle(getpid(), "libSceAudioOut.sprx",
+                                       &module) == 0,
+                  "not loaded in ShellUI")) {
+    Diag::FeatureOff("PadSpeaker", "libSceAudioOut.sprx not loaded");
     return false;
+  }
   auto symbol = [&](const char *name) {
     return reinterpret_cast<void *>(
         kernel_dynlib_dlsym(getpid(), module, name));
@@ -182,12 +236,41 @@ bool resolve() {
   s_api.open = reinterpret_cast<OpenFn>(symbol("sceAudioOutOpen"));
   s_api.output = reinterpret_cast<OutputFn>(symbol("sceAudioOutOutput"));
   s_api.close = reinterpret_cast<CloseFn>(symbol("sceAudioOutClose"));
-  if (auto init = reinterpret_cast<InitFn>(symbol("sceAudioOutInit")))
+  Diag::Note(Diag::Kind::Symbol, "libSceAudioOut: sceAudioOutOpen",
+             s_api.open != nullptr, "module loaded, not exported");
+  Diag::Note(Diag::Kind::Symbol, "libSceAudioOut: sceAudioOutOutput",
+             s_api.output != nullptr, "module loaded, not exported");
+  Diag::Note(Diag::Kind::Symbol, "libSceAudioOut: sceAudioOutClose",
+             s_api.close != nullptr, "module loaded, not exported");
+  const auto init = reinterpret_cast<InitFn>(symbol("sceAudioOutInit"));
+  {
+    Diag::Probe probe; /* optional: ShellUI has initialised it already */
+    Diag::Note(Diag::Kind::Symbol, "libSceAudioOut: sceAudioOutInit",
+               init != nullptr);
+  }
+  if (init)
     (void)init(); /* already done by ShellUI: harmless */
-  if (s_api.open && s_api.output && s_api.close)
-    s_api.capture = find_capture(module);
-  if (!s_api.capture && s_text_busy && ++s_resolve_tries < 12)
-    s_resolved = false;
+  if (!s_api.open || !s_api.output || !s_api.close) {
+    Diag::FeatureOff("PadSpeaker",
+                     "sceAudioOutOpen/Output/Close not all exported");
+  } else {
+    std::string evidence;
+    s_api.capture = find_capture(module, evidence);
+    const bool retry = !s_api.capture && s_text_busy && ++s_resolve_tries < 12;
+    if (retry)
+      s_resolved = false;
+    if (s_text_busy)
+      evidence += ", try " + std::to_string(s_resolve_tries) + " of 12";
+    if (retry) {
+      Diag::Probe probe; /* tried again in 5 s: only the last try counts */
+      Diag::Note(Diag::Kind::Pattern, "libSceAudioOut: capture", false,
+                 evidence);
+    } else if (!Diag::Note(Diag::Kind::Pattern, "libSceAudioOut: capture",
+                           s_api.capture != nullptr, evidence)) {
+      Diag::FeatureOff("PadSpeaker",
+                       "capture request not found in libSceAudioOut");
+    }
+  }
   LOG_INFO("[PADSPK] open=%p output=%p capture=%p",
            reinterpret_cast<void *>(s_api.open),
            reinterpret_cast<void *>(s_api.output),
@@ -202,12 +285,16 @@ void relay(const uint8_t *ring, size_t mapped_size, void *flag, int port,
   const auto *commit = reinterpret_cast<const volatile uint64_t *>(ring + 8);
   uint32_t read = static_cast<uint32_t>(*commit >> 32);
   /* found by pattern, so another firmware's layout can land here */
-  if (ring_size > mapped_size || ring_size < kRingHeader + kPeriodBytes ||
-      read < kRingHeader || read >= ring_size) {
-    LOG_WARN("[PADSPK] ring layout not understood: size=0x%x write=0x%x",
-             ring_size, read);
+  char layout[96];
+  std::snprintf(layout, sizeof(layout),
+                "header size 0x%x, write 0x%x, mapped 0x%zx", ring_size, read,
+                mapped_size);
+  if (!Diag::Note(Diag::Kind::Pattern, "libSceAudioOut: capture ring layout",
+                  ring_size <= mapped_size &&
+                      ring_size >= kRingHeader + kPeriodBytes &&
+                      read >= kRingHeader && read < ring_size,
+                  layout))
     return;
-  }
   const uint32_t data = ring_size - kRingHeader;
   static float out[2][kFrames];
   float in[kFrames * 2];
@@ -269,7 +356,22 @@ void relay(const uint8_t *ring, size_t mapped_size, void *flag, int port,
   }
 }
 
+/* The found capture request answering with a usable ring is what shows the
+   pattern matched the right function. */
+bool note_ring(int result, const void *ring, size_t size) {
+  const bool ok = result == 0 && ring && size >= kMinimumRingBytes;
+  char detail[96] = "";
+  if (result != 0 || !ring)
+    std::snprintf(detail, sizeof(detail), "capture(0) returned 0x%x, ring %s",
+                  result, ring ? "mapped" : "missing");
+  else if (!ok)
+    std::snprintf(detail, sizeof(detail), "ring too small: 0x%zx", size);
+  return Diag::Note(Diag::Kind::Other, "libSceAudioOut: capture ring", ok,
+                    detail);
+}
+
 void *thread_main(void *) {
+  Diag::Scope scope("PadSpeaker");
   void *pad_ring = nullptr, *ring = nullptr;
   size_t pad_ring_size = 0, ring_size = 0;
   void *flag = nullptr;
@@ -280,21 +382,24 @@ void *thread_main(void *) {
   if (result == 0 && pad_ring) {
     munmap(pad_ring, pad_ring_size);
     s_retry_seconds.store(60, std::memory_order_relaxed);
-    if (!s_warned_mixed)
+    if (!s_warned_mixed) {
       LOG_WARN("[PADSPK] the pad speaker is part of the mix here: not relaying");
+      Diag::FeatureOff("PadSpeaker", "the pad speaker is part of the console "
+                                     "mix here (capture type 8 answered)");
+    }
     s_warned_mixed = true;
-  } else if ((result = s_api.capture(kCaptureFull, &ring, &ring_size)) != 0 ||
-             !ring) {
-    LOG_WARN("[PADSPK] no capture ring: 0x%x", result);
-    ring = nullptr;
-  } else if (ring_size < kMinimumRingBytes) {
-    LOG_WARN("[PADSPK] capture ring too small: %zu", ring_size);
+  } else if (result = s_api.capture(kCaptureFull, &ring, &ring_size),
+             !note_ring(result, ring, ring_size)) {
+    if (result != 0 || !ring)
+      ring = nullptr;
   } else if (sceUserServiceGetForegroundUser(&user) != 0 || user <= 0 ||
              (port = s_api.open(user, kPortPadSpeaker, 0, kFrames, kRate,
                                 kFloatMono)) < 0) {
     LOG_WARN("[PADSPK] no speaker port user=0x%x port=0x%x", user, port);
   } else {
-    if (sceKernelOpenEventFlag(&flag, "/evf_acap.full") != 0)
+    if (!Diag::Note(Diag::Kind::Other, "event flag /evf_acap.full",
+                    sceKernelOpenEventFlag(&flag, "/evf_acap.full") == 0,
+                    "not opened"))
       flag = nullptr; /* polls every millisecond instead */
     LOG_INFO("[PADSPK] relaying ring=%zu user=0x%x", ring_size, user);
     relay(static_cast<const uint8_t *>(ring), ring_size, flag, port, user);
