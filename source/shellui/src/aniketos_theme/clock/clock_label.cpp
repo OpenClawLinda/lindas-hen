@@ -409,6 +409,10 @@ std::string label_test_id(MonoObject *label) {
                    : Mono_to_String(reinterpret_cast<MonoString *>(value));
 }
 
+bool clock_test_id(const std::string &id) {
+  return id == "clock-text" || id == std::string("clock-text") + kScriptClockMark;
+}
+
 } // namespace
 
 bool clock_animation_active() {
@@ -476,17 +480,25 @@ void prepare_space_tab_label(MonoObject *label, const std::string &stock) {
            label_dimension(label, "Width"), label_dimension(label, "Height"));
 }
 
-// The clock's time in any system language (clock_text.hpp). The colon form
-// ("22:18", "10:18 p. m.", "du.10:18") is every language's but Finnish. The
-// dot form ("22.18", "9.05 PM") is Finnish only; on any other label it is a
-// version or a size ("6.00", "10.40" on a game's Information screen), so it
-// is taken only from the label Sony marks as the clock.
+// The clock's time in any system language (clock_text.hpp). The label Sony
+// marks as the clock ("clock-text") is taken in every form, the Finnish dot
+// one ("22.18", "9.05 PM") included. A label with any other test id is never
+// the clock: the media player's elapsed time and track length
+// ("playback-progress-text", "playback-duration-text") read "3:45" too. A
+// label with no test id (a build whose clock carries none) is taken only in
+// the colon form and only while it shows the time it is now.
 bool looks_like_stock_clock(MonoObject *label, const char *text) {
-  if (ClockText::Parse(text))
+  ClockText::Time time;
+  if (!label ||
+      !ClockText::Parse(text, &time, ClockText::Separators::ClockLabel))
+    return false;
+  const std::string id = label_test_id(label);
+  if (clock_test_id(id))
     return true;
-  return label &&
-         ClockText::Parse(text, nullptr, ClockText::Separators::ClockLabel) &&
-         has_clock_test_id(label);
+  std::tm local{};
+  return id.empty() && ClockText::Parse(text) &&
+         local_time(std::time(nullptr), local) &&
+         ClockText::ShowsTimeOfDay(time, local.tm_hour, local.tm_min);
 }
 
 bool custom_clock_on() {
@@ -918,8 +930,7 @@ void let_go_of_label(MonoObject *label, const std::string &text) {
 }
 
 bool has_clock_test_id(MonoObject *label) {
-  const std::string id = label_test_id(label);
-  return id == "clock-text" || id == std::string("clock-text") + kScriptClockMark;
+  return clock_test_id(label_test_id(label));
 }
 
 /* The answer for the last label asked about is kept for half a second: the
