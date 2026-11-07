@@ -48,6 +48,9 @@ constexpr int32_t kControlNone = 0x10000; /* ImeControlEventId.None */
 constexpr uint32_t kKeycodeValid = 0x1;   /* ImeKeycodeStates */
 constexpr uint32_t kKeyDown = 1;          /* KeyEventType.Down */
 constexpr int32_t kConfirm = 5;           /* KeyType.Enter: the confirm button */
+/* Fewer keys than this on the main area: not a letter layout (the number
+   pad has a dozen), never paged. */
+constexpr int kMinPageKeys = 20;
 /* The key's label: the PlayStation logo. */
 constexpr char kKeyLabel[] = "\xEF\xA2\x92"; /* U+F892 */
 
@@ -252,6 +255,13 @@ void show_page(MonoObject *model) {
     }
   }
   const int size = static_cast<int>(slots.size());
+  /* A small panel (the number pad of an IP or PIN field) has no glyph key
+     to page back with: its own keys stay, and so does the language's
+     layout for the next keyboard. */
+  if (size < kMinPageKeys) {
+    s_page = -1;
+    return;
+  }
   s_pages = size ? (kGlyphCount + size - 1) / size : 0;
   if (s_page >= s_pages) {
     s_page = -1;
@@ -616,8 +626,12 @@ void update_keycode_hook(MonoObject *model, uint64_t type) {
 using ChangePanel = void (*)(MonoObject *, uint64_t, uint64_t);
 ChangePanel s_change_panel = nullptr;
 void change_panel_hook(MonoObject *presenter, uint64_t type, uint64_t only) {
-  if (presenter && Target(s_main_presenter) != presenter)
+  if (presenter && Target(s_main_presenter) != presenter) {
     Reflect::Hold(s_main_presenter, presenter);
+    /* another keyboard: it opens on its own keys, whatever page the last
+       one was closed on (Circle closes it without a function key) */
+    s_page = -1;
+  }
   if (s_change_panel)
     s_change_panel(presenter, type, only);
 }
