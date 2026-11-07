@@ -54,6 +54,8 @@ int s_start_checks = 0; /* checks in Playing before the player played */
 int s_hidden_checks = 0;
 int32_t s_last_status = -1;
 std::string s_current;      /* the file being played */
+/* s_current is larger than Full HD, so it plays on the UHD decoder share */
+bool s_current_uhd = false;
 /* Where the video was when Home went out of sight, in the player's own
    units; the player built when Home returns starts there, so the video goes
    on instead of starting over. 0 to start from the beginning. */
@@ -121,6 +123,7 @@ void reset_playback() {
   teardown();
   s_failures = 0;
   s_current.clear();
+  s_current_uhd = false;
   s_resume_at = 0;
   s_last_position = 0;
   s_state = State::Idle;
@@ -303,12 +306,8 @@ bool build(MonoObject *root) {
              "CreateModeForPlayback");
   set_option(create, player_class, "frameBufferSize", "FrameBufferSizeType",
              "Size1920x1080");
-  int video_width = 0, video_height = 0;
-  const bool sized =
-      mp4_video_size(s_current.c_str(), &video_width, &video_height);
-  const bool uhd = sized && (video_width > 1920 || video_height > 1080);
   set_option(create, player_class, "coreResourceType", "CoreResourceType",
-             uhd ? "UHD" : "FullHD");
+             s_current_uhd ? "UHD" : "FullHD");
   /* Paused while its scene is out of sight and going on when it is back,
      so the player can stay through a visit to Settings or a game instead of
      being built anew (which takes a moment, with Home's own background
@@ -317,8 +316,6 @@ bool build(MonoObject *root) {
              "BehaviorTypeOnInactive", "Pause");
   set_option(create, player_class, "behaviorTypeOnActive",
              "BehaviorTypeOnActive", "Play");
-  LOG_INFO("[HOMEVIDEO] video %dx%d%s; decoder share %s", video_width,
-           video_height, sized ? "" : " (size unknown)", uhd ? "UHD" : "FullHD");
 
   MonoObject *player = mono_object_new(mono_domain_get(), player_class);
   if (!player)
@@ -366,6 +363,25 @@ bool build(MonoObject *root) {
   LOG_INFO("[HOMEVIDEO] started uri=%s size=%.0fx%.0f at %llu", uri,
            size.width, size.height, static_cast<unsigned long long>(position));
   return true;
+}
+
+/* Let go of the player and wait for the stage, going on from here later. */
+void release_player(const char *why) {
+  s_resume_at = s_last_position;
+  LOG_INFO("[HOMEVIDEO] %s; player released at %llu", why,
+           static_cast<unsigned long long>(s_resume_at));
+  teardown();
+  unlink(kPending); /* an interrupted start, not a failed one */
+  s_state = State::Hidden;
+}
+
+/* A video larger than Full HD needs the system's 4K video core, which a
+   running game or app keeps: starting it then makes the system ask to close
+   the game (Sony's own players hold 4K video back while a game runs, their
+   GameAnd4KConflict). Full HD plays on beside a game. */
+bool decoder_held() {
+  return s_current_uhd && sceSystemServiceGetAppIdOfRunningBigApp &&
+         sceSystemServiceGetAppIdOfRunningBigApp() >= 0;
 }
 
 void fail(const char *why) {
@@ -430,12 +446,7 @@ void watch(MonoObject *root) {
     LOG_INFO("[HOMEVIDEO] out of sight at %llu (status %d)",
              static_cast<unsigned long long>(s_last_position), status);
   if (s_hidden_checks >= kReleaseAfterChecks) {
-    s_resume_at = s_last_position;
-    LOG_INFO("[HOMEVIDEO] out of sight for a while; player released at %llu",
-             static_cast<unsigned long long>(s_resume_at));
-    teardown();
-    unlink(kPending); /* an interrupted start, not a failed one */
-    s_state = State::Hidden;
+    release_player("out of sight for a while");
     return;
   }
   /* A player that never gets as far as playing (a file its decoder will not
@@ -555,10 +566,10 @@ std::string wanted() {
 }
 
 /* Whether the video is on screen or on its way there. Not once it failed for
-   good, was left off after a crash, or waits to retry after a failure: the
-   picture shows instead. */
-bool video_on_screen(const std::string &file) {
-  if (file.empty())
+   good, was left off after a crash, waits to retry after a failure, or waits
+   for a game to close: the picture shows instead. */
+bool video_on_screen(const std::string &file, bool held) {
+  if (file.empty() || held)
     return false;
   switch (s_state) {
   case State::Failed:
@@ -576,7 +587,8 @@ void tick_playback() {
     scan(); /* also makes the folder, so there is a place to put files */
 
   const std::string file = wanted();
-  tick_image(video_on_screen(file));
+  const bool held = decoder_held();
+  tick_image(video_on_screen(file, held));
   if (file != s_current && s_state != State::Idle) {
     /* switched off, another file chosen, or the file has gone */
     LOG_INFO("[HOMEVIDEO] '%s' -> '%s'", s_current.c_str(), file.c_str());
@@ -607,14 +619,21 @@ void tick_playback() {
     }
     s_current = file;
     set_served(file);
-    LOG_INFO("[HOMEVIDEO] serving '%s' on 127.0.0.1:%d", file.c_str(),
-             server_port());
+    {
+      int width = 0, height = 0;
+      const bool sized = mp4_video_size(file.c_str(), &width, &height);
+      s_current_uhd = sized && (width > 1920 || height > 1080);
+      LOG_INFO("[HOMEVIDEO] serving '%s' on 127.0.0.1:%d; video %dx%d%s, "
+               "decoder share %s",
+               file.c_str(), server_port(), width, height,
+               sized ? "" : " (size unknown)", s_current_uhd ? "UHD" : "FullHD");
+    }
     s_state = State::Waiting;
     s_retry_at = frame_count;
     break;
   case State::Waiting: {
     MonoObject *root = stage();
-    if (!root || frame_count < s_retry_at || !stage_wanted())
+    if (!root || frame_count < s_retry_at || !stage_wanted() || held)
       return;
     mark_pending();
     X5Guard::Diag::Scope scope("HomeVideo");
@@ -635,7 +654,9 @@ void tick_playback() {
     }
     break;
   case State::Playing:
-    if (MonoObject *root = stage()) {
+    if (held) {
+      release_player("a game or app is running; 4K video waits for it");
+    } else if (MonoObject *root = stage()) {
       watch(root);
     } else {
       /* the layer went away with the stage and the player in it */
