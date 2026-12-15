@@ -15,11 +15,11 @@ inline constexpr std::size_t kMaxPublishedAtLength = 40;
 
 inline constexpr std::string_view kStableChannel = "stable";
 
-// Releases live on Forgejo, which has no /releases/latest/download/<file>:
-// the API names the latest release and its update.json asset.
-inline constexpr std::string_view kUpdateHost = "git.etawen.dev";
+// Releases live on GitHub: the API names the latest release and its
+// update.json asset; assets (update.json, the ELF) must be on kUpdateHost.
+inline constexpr std::string_view kUpdateHost = "github.com";
 inline constexpr std::string_view kLatestReleaseUrl =
-    "https://git.etawen.dev/api/v1/repos/Alex0/AniketosHEN/releases/latest";
+    "https://api.github.com/repos/xS3Cx/AniketosHEN/releases/latest";
 inline constexpr std::string_view kManifestAssetName = "update.json";
 inline constexpr std::size_t kMaxReleaseBytes = 256 * 1024;
 

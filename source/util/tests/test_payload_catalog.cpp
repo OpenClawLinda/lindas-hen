@@ -71,9 +71,9 @@ static int test_bare_array_and_limits(void) {
   return 0;
 }
 
-// Forgejo's raw endpoint serves the repo's payloads.json byte for byte (as
+// raw.githubusercontent.com serves the repo's payloads.json byte for byte (as
 // text/plain, which the fetch ignores), so the file in the tree is the body.
-static int test_builtin_forgejo(void) {
+static int test_builtin_github(void) {
   const std::string body = read_file(ONION_TEST_DIR "/../../../payloads.json");
   TEST_ASSERT_TRUE(!body.empty() && body.size() <= kMaxCatalogBytes);
   const ParseResult result = parse_catalog(body);
@@ -83,13 +83,13 @@ static int test_builtin_forgejo(void) {
   const std::string icons =
       resolve_url(kBuiltinSourceUrl, result.catalog.icons_url);
   TEST_ASSERT_STREQ(
-      "https://git.etawen.dev/Alex0/AniketosHEN/raw/branch/main/icons.json",
+      "https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/icons.json",
       icons.c_str());
-  // A sources file saved with the old GitHub built-in moves to Forgejo.
+  // A sources file saved with the old Forgejo built-in moves to GitHub.
   SourcesFile loaded;
   TEST_ASSERT_TRUE(parse_sources(
       "{\"sources\":[{\"name\":\"AniketosHEN Payloads\",\"url\":"
-      "\"https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/"
+      "\"https://git.etawen.dev/Alex0/AniketosHEN/raw/branch/main/"
       "payloads.json\",\"builtin\":true}]}",
       &loaded));
   TEST_ASSERT_EQ_INT(1, static_cast<int>(loaded.sources.size()));
@@ -107,7 +107,7 @@ static int test_sources_roundtrip(void) {
   TEST_ASSERT_STREQ("AniketosHEN Payloads",
                     sources.sources.front().name.c_str());
   TEST_ASSERT_STREQ(
-      "https://git.etawen.dev/Alex0/AniketosHEN/raw/branch/main/payloads.json",
+      "https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/payloads.json",
       sources.sources.front().url.c_str());
   TEST_ASSERT_TRUE(sources.sources.front().builtin);
   TEST_ASSERT_TRUE(add_source(&sources, "Mine", "https://example.com/c.json"));
@@ -131,6 +131,6 @@ extern "C" int test_payload_catalog_suite(void) {
   failures += onion_test_run("payload.catalog_wrapper", test_wrapper_catalog);
   failures += onion_test_run("payload.catalog_bare", test_bare_array_and_limits);
   failures += onion_test_run("payload.sources_roundtrip", test_sources_roundtrip);
-  failures += onion_test_run("payload.builtin_forgejo", test_builtin_forgejo);
+  failures += onion_test_run("payload.builtin_github", test_builtin_github);
   return failures;
 }

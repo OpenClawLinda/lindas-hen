@@ -12,6 +12,6 @@ this distribution.
 
 To keep a report private (for example a security problem), do not post it
 publicly: send it to the maintainer in a private message on the AniketosHEN
-Discord server, or open an issue in
-[git.etawen.dev/Alex0/AniketosHEN](https://git.etawen.dev/Alex0/AniketosHEN/issues)
-and mark it confidential.
+Discord server. GitHub issues in
+[github.com/xS3Cx/AniketosHEN](https://github.com/xS3Cx/AniketosHEN/issues)
+are public.

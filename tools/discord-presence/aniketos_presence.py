@@ -786,11 +786,11 @@ class Discord:
             self._drop()
 
 
-# The corner badge: source/bootstrapper/assets/aniketoshen_sicon.png on the
-# image host (git.etawen.dev answers Discord's image fetcher with 429).
+# The corner badge: source/bootstrapper/assets/aniketoshen_sicon.png on an
+# image host Discord's image fetcher can reach.
 ANIKETOS_LOGO = "https://files.catbox.moe/5731mc.png"
 # The "Get AniketosHEN" button: the project page the README links.
-ANIKETOS_PAGE = "https://git.etawen.dev/Alex0/AniketosHEN"
+ANIKETOS_PAGE = "https://github.com/xS3Cx/AniketosHEN"
 STORE_PREFIX = "https://store.playstation.com/"
 PS5_NAME = "PlayStation\u00ae5"
 UNLOCK_SHOW = 20  # seconds the status names the trophy just unlocked

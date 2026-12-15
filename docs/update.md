@@ -1,7 +1,7 @@
 # HEN Update Manager
 
-The HEN Update Manager checks the AniketosHEN releases on git.etawen.dev
-(Forgejo) for a newer build and downloads it after an explicit confirmation.
+The HEN Update Manager checks the AniketosHEN releases on GitHub for a newer
+build and downloads it after an explicit confirmation.
 The downloaded build starts the next time the player loads AniketosHEN, with
 whatever loader they use: the AniketosHEN.elf they load (the unpacker) checks
 the staged build and hands it to the elfldr instead of its own bootstrapper
@@ -11,20 +11,23 @@ itself.
 ## Manifest
 
 There is one channel, the latest release of
-[Alex0/AniketosHEN](https://git.etawen.dev/Alex0/AniketosHEN/releases). Forgejo
-has no `/releases/latest/download/<file>` link, so the check takes two requests:
+[xS3Cx/AniketosHEN](https://github.com/xS3Cx/AniketosHEN/releases). The check
+takes two requests:
 
-1. `GET https://git.etawen.dev/api/v1/repos/Alex0/AniketosHEN/releases/latest`
+1. `GET https://api.github.com/repos/xS3Cx/AniketosHEN/releases/latest`
    (at most 256 KiB of JSON). Its `assets[]` must contain one named
-   `update.json` whose `browser_download_url` is HTTPS on `git.etawen.dev` and
+   `update.json` whose `browser_download_url` is HTTPS on `github.com` and
    whose `size` is 1 byte to 64 KiB; no such asset is reported as
    **No release found**.
 2. `GET` that `browser_download_url`, for example
-   `https://git.etawen.dev/Alex0/AniketosHEN/releases/download/v0.05a/update.json`.
+   `https://github.com/xS3Cx/AniketosHEN/releases/download/v0.05a/update.json`.
 
-Both requests, and the ELF download, are pinned to `git.etawen.dev` and do not
-follow redirects (Forgejo serves release attachments directly). Without an
-account they only work while the repository is public.
+Both requests, and the ELF download, must start on `github.com` (the API on
+`api.github.com`). GitHub answers asset downloads with an HTTPS redirect to
+`release-assets.githubusercontent.com`, which is followed (HTTPS only, at most
+3 hops); the signature and SHA-256 checks cover what arrives. Without an
+account they only work while the repository is public, and the API allows 60
+unauthenticated requests per hour per IP address.
 
 `update.json` is a single JSON object:
 
@@ -34,7 +37,7 @@ account they only work while the repository is public.
   "tag": "v0.05a",
   "channel": "stable",
   "published_at": "2026-11-07T12:00:00Z",
-  "url": "https://git.etawen.dev/Alex0/AniketosHEN/releases/download/v0.05a/AniketosHEN.elf",
+  "url": "https://github.com/xS3Cx/AniketosHEN/releases/download/v0.05a/AniketosHEN.elf",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "size": 1048576,
   "summary": "Short release summary",
@@ -50,7 +53,7 @@ Validation rules:
 - `tag` normalises to the same version;
 - `channel` is `stable`;
 - `published_at` is non-empty, printable and at most 40 characters;
-- `url` is HTTPS, at most 2048 characters, on `git.etawen.dev` and ends in
+- `url` is HTTPS, at most 2048 characters, on `github.com` and ends in
   `.elf`;
 - `sha256` is 64 lowercase hex characters (a `sha256:` prefix is accepted and
   removed);
@@ -251,11 +254,12 @@ autostart entries, skips any ELF that carries the `AniketosHEN version=` tag
 ## Security
 
 - HTTPS only, with the embedded CA bundle and host verification enabled;
-  every update request is pinned to `git.etawen.dev` and follows no redirects.
+  every update request starts on `github.com` and follows only HTTPS
+  redirects (at most 3), which GitHub uses for release assets.
 - The release API reply is capped at 256 KiB, the manifest at 64 KiB and the
   ELF at 64 MiB.
 - The manifest channel must match the requested channel.
-- The asset must be on `git.etawen.dev` and end in `.elf`.
+- The asset must be on `github.com` and end in `.elf`.
 - SHA-256 is mandatory; there is no hash-less path.
 - Every release is signed with Ed25519; util checks the manifest and the
   unpacker checks the staged file again before it starts anything. An
@@ -267,7 +271,7 @@ autostart entries, skips any ELF that carries the `AniketosHEN version=` tag
 
 ```ini
 [update]
-# auto_check checks git.etawen.dev for a newer AniketosHEN build at boot.
+# auto_check checks GitHub for a newer AniketosHEN build at boot.
 # Available values: true, false
 auto_check=true
 ```
@@ -301,7 +305,7 @@ rejects every update. `release_hen.sh` refuses both.
 `scripts/release_hen.sh` builds and publishes a release:
 
 ```shell
-FORGEJO_TOKEN=... ANIKETOSHEN_REPORT_URL=... HEN_SIGNING_KEY=~/keys/aniketoshen_update.pem \
+GITHUB_TOKEN=... ANIKETOSHEN_REPORT_URL=... HEN_SIGNING_KEY=~/keys/aniketoshen_update.pem \
   ./scripts/release_hen.sh 0.05a "Short summary"
 ```
 
@@ -316,19 +320,19 @@ kept in the repository), copies `build/bin/AniketosHEN.elf`, writes
 `AniketosHEN.elf.sha256`, signs it with `HEN_SIGNING_KEY` (required; its
 public half must match the key in `update_key.h`), generates `update.json`
 with the signature and publishes through the
-Forgejo API with `curl`: `POST /api/v1/repos/Alex0/AniketosHEN/releases`
+GitHub API with `curl`: `POST /repos/xS3Cx/AniketosHEN/releases` as a draft
 (tagged at the current `HEAD`, which must be pushed), one
-`POST .../releases/{id}/assets?name=<file>` per file, then a check that
-`releases/latest` names the new tag and its `update.json`. `FORGEJO_TOKEN`
-(write access to the repository) is sent only through a pipe to `curl`, never
-printed or stored. `FORGEJO_URL` and `FORGEJO_REPOSITORY` override
-`https://git.etawen.dev` and `Alex0/AniketosHEN`; consoles only accept
-`git.etawen.dev`. On macOS it runs inside the Linux build image (it
+`POST https://uploads.github.com/.../releases/{id}/assets?name=<file>` per
+file, a `PATCH` that publishes the draft, then a check that `releases/latest`
+names the new tag and its `update.json`. `GITHUB_TOKEN` (Contents: read and
+write on the repository) is sent only through a pipe to `curl`, never printed
+or stored. `GITHUB_REPOSITORY` overrides `xS3Cx/AniketosHEN`; consoles only
+accept that repository's releases. On macOS it runs inside the Linux build image (it
 uses GNU `stat`/`date`/`sha256sum`); mount the key there read-only and point
 `HEN_SIGNING_KEY` at the mounted path.
 
 Releases use tag `v<version>` and become the latest release; the asset URL
-is `https://git.etawen.dev/Alex0/AniketosHEN/releases/download/v<version>/AniketosHEN.elf`.
+is `https://github.com/xS3Cx/AniketosHEN/releases/download/v<version>/AniketosHEN.elf`.
 
 `published_at` uses `SOURCE_DATE_EPOCH` when set (useful for reproducible test
 builds); otherwise it is the current UTC time. The JSON object is written with a

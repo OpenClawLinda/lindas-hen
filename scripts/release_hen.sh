@@ -2,17 +2,17 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FORGEJO_URL="${FORGEJO_URL:-https://git.etawen.dev}"
-REPO="${FORGEJO_REPOSITORY:-Alex0/AniketosHEN}"
-API="${FORGEJO_URL}/api/v1/repos/${REPO}"
+REPO="${GITHUB_REPOSITORY:-xS3Cx/AniketosHEN}"
+API="https://api.github.com/repos/${REPO}"
+UPLOADS="https://uploads.github.com/repos/${REPO}"
 
 usage() {
   cat <<'EOF'
 Usage: scripts/release_hen.sh <version> [summary|summary-file]
 
 Builds AniketosHEN Release, generates update.json and publishes the release
-(tag v<version>) on git.etawen.dev/Alex0/AniketosHEN through the Forgejo API.
-FORGEJO_TOKEN (a token with write:repository), ANIKETOSHEN_REPORT_URL (the
+(tag v<version>) on github.com/xS3Cx/AniketosHEN through the GitHub API.
+GITHUB_TOKEN (a token with Contents: read and write), ANIKETOSHEN_REPORT_URL (the
 crash-report relay baked into the build) and HEN_SIGNING_KEY (path to the
 Ed25519 release key, a PEM kept outside the repository) are required. The release is tagged
 at the current HEAD, which must already be pushed. NOTES_FILE (default
@@ -36,7 +36,7 @@ export ANIKETOSHEN_REPORT_URL
 [[ "$VERSION" != [vV]* ]] || die "version without the leading v: ${VERSION#[vV]}"
 [[ ${#VERSION} -le 32 ]] || die "version is longer than 32 characters"
 [[ "$VERSION" =~ [0-9] ]] || die "version must contain a digit"
-[[ -n "${FORGEJO_TOKEN:-}" ]] || die "FORGEJO_TOKEN is required"
+[[ -n "${GITHUB_TOKEN:-}" ]] || die "GITHUB_TOKEN is required"
 command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v python3 >/dev/null 2>&1 || die "python3 is required"
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
@@ -75,7 +75,7 @@ fi
 [[ -n "$NOTES" ]] || NOTES="$SUMMARY"
 
 TARGET="$(git -C "$ROOT" rev-parse HEAD)"
-ASSET_BASE="${FORGEJO_URL}/${REPO}/releases/download/${RELEASE_TAG}"
+ASSET_BASE="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
 ASSET_URL="${ASSET_BASE}/AniketosHEN.elf"
 
 log "Building Release ${VERSION} (${CHANNEL})"
@@ -140,7 +140,8 @@ data = {
     "target_commitish": target,
     "name": f"AniketosHEN {version}",
     "body": notes,
-    "draft": False,
+    # Published after the uploads, so releases/latest always has update.json.
+    "draft": True,
     "prerelease": prerelease == "true",
 }
 json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
@@ -149,12 +150,13 @@ PY
 
 # The token goes to curl through a pipe, never argv, a file or the output.
 api() {
-  curl -sS -f -H @<(printf 'Authorization: token %s\n' "$FORGEJO_TOKEN") \
-    -H 'Accept: application/json' "$@"
+  curl -sS -f -H @<(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN") \
+    -H 'Accept: application/vnd.github+json' \
+    -H 'X-GitHub-Api-Version: 2022-11-28' "$@"
 }
 
 RELEASE_JSON="${STAGE}/release-response.json"
-log "Creating release ${RELEASE_TAG} at ${TARGET}"
+log "Creating draft release ${RELEASE_TAG} at ${TARGET}"
 api -X POST -H 'Content-Type: application/json' \
   --data-binary "@${STAGE}/release.json" \
   "${API}/releases" > "$RELEASE_JSON"
@@ -162,13 +164,18 @@ RELEASE_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["i
 
 for asset in AniketosHEN.elf AniketosHEN.elf.sha256 update.json; do
   log "Uploading ${asset}"
-  api -X POST -F "attachment=@${STAGE}/${asset}" \
-    "${API}/releases/${RELEASE_ID}/assets?name=${asset}" >/dev/null
+  api -X POST -H 'Content-Type: application/octet-stream' \
+    --data-binary "@${STAGE}/${asset}" \
+    "${UPLOADS}/releases/${RELEASE_ID}/assets?name=${asset}" >/dev/null
 done
+
+log "Publishing ${RELEASE_TAG}"
+api -X PATCH -H 'Content-Type: application/json' --data '{"draft":false}' \
+  "${API}/releases/${RELEASE_ID}" >/dev/null
 
 # The console finds update.json through this API call; check it names ours.
 LATEST="$(api "${API}/releases/latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["tag_name"], *[a["browser_download_url"] for a in d["assets"] if a["name"] == "update.json"])')"
 [[ "$LATEST" == "${RELEASE_TAG} ${ASSET_BASE}/update.json" ]] || die "releases/latest is not ${RELEASE_TAG}: ${LATEST}"
 
-printf '\nRelease published: %s/%s/releases/tag/%s\n' "$FORGEJO_URL" "$REPO" "$RELEASE_TAG"
+printf '\nRelease published: https://github.com/%s/releases/tag/%s\n' "$REPO" "$RELEASE_TAG"
 printf 'Manifest: %s\n' "$ASSET_BASE/update.json"

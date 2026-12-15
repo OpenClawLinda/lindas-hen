@@ -127,7 +127,7 @@ toolbox=off
 autostart_enabled=true
 
 [update]
-# auto_check checks git.etawen.dev for a newer AniketosHEN build at boot. Downloads are
+# auto_check checks GitHub for a newer AniketosHEN build at boot. Downloads are
 # always started manually from the Toolbox.
 # Available values: true, false
 auto_check=true

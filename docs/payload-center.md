@@ -92,7 +92,7 @@ The util daemon writes through `/data`; ShellUI reads both views.
 {
   "version": 1,
   "sources": [
-    {"name": "AniketosHEN Payloads", "url": "https://git.etawen.dev/Alex0/AniketosHEN/raw/branch/main/payloads.json", "builtin": true},
+    {"name": "AniketosHEN Payloads", "url": "https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/payloads.json", "builtin": true},
     {"name": "My catalog", "url": "https://example.com/payloads.json", "builtin": false}
   ]
 }
@@ -100,7 +100,7 @@ The util daemon writes through `/data`; ShellUI reads both views.
 
 The built-in source is always present and cannot be removed; its URL comes
 from the build, so a `sources.json` saved with an older built-in URL (the
-former GitHub address) moves to git.etawen.dev on load. Forgejo serves the raw
+former git.etawen.dev address) moves to GitHub on load. GitHub serves the raw
 file as `text/plain`, which the fetch accepts (only the body is parsed); it
 loads without an account only while the repository is public. Users can add up
 to eight HTTPS sources. `http://` sources and catalog entries are rejected;
@@ -136,7 +136,7 @@ page is used only for installs and updates.
   "version": 1,
   "id": "ftpsrv",
   "match_key": "https://github.com/ps5-payload-dev/ftpsrv/releases",
-  "source_url": "https://git.etawen.dev/Alex0/AniketosHEN/raw/branch/main/payloads.json",
+  "source_url": "https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/payloads.json",
   "source_name": "AniketosHEN Payloads",
   "name": "ftpsrv",
   "item_version": "v0.21.1",

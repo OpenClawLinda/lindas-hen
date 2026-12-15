@@ -1,6 +1,7 @@
 ## Added
 
 ## Changed
+- HEN Update Manager, Payload Manager: new releases and the built-in payload catalog now come from GitHub (github.com/xS3Cx/AniketosHEN) instead of git.etawen.dev.
 
 ## Fixed
 - Memory Debugger: it now only reaches the game that is running; the console's own interface and other system processes can no longer be attached.

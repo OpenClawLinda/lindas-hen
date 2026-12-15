@@ -1,8 +1,8 @@
 # Working on AniketosHEN (for people and AI agents)
 
 AniketosHEN is made by AlexZero and Andriushka.exe; both push to `main` of
-[`Alex0/AniketosHEN`](https://git.etawen.dev/Alex0/AniketosHEN) on
-git.etawen.dev (Forgejo). Always `git pull --rebase` before you push.
+[`xS3Cx/AniketosHEN`](https://github.com/xS3Cx/AniketosHEN) on GitHub.
+Always `git pull --rebase` before you push.
 
 ## Every change players can notice
 1. **Add a line to [`release-notes/next.md`](release-notes/next.md)** in the
@@ -17,8 +17,8 @@ git.etawen.dev (Forgejo). Always `git pull --rebase` before you push.
    translated (not English copied into the other languages).
 
 ## Releasing
-- Releases are published only on git.etawen.dev/Alex0/AniketosHEN, one
-  channel, with `FORGEJO_TOKEN=... ANIKETOSHEN_REPORT_URL=...
+- Releases are published only on github.com/xS3Cx/AniketosHEN, one
+  channel, with `GITHUB_TOKEN=... ANIKETOSHEN_REPORT_URL=...
   scripts/release_hen.sh <version> "<summary, max 300 chars>"` (see
   [docs/update.md](docs/update.md)). It uses `release-notes/next.md` as the
   release notes unless `NOTES_FILE` names another file. The Discord bot

@@ -13,7 +13,7 @@
 
 
 <p align="center">
-  <b><a href="https://git.etawen.dev/Alex0/AniketosHEN/releases/latest">Download</a></b>
+  <b><a href="https://github.com/xS3Cx/AniketosHEN/releases/latest">Download</a></b>
   ·
   <b><a href="#features">Features</a></b>
   ·
@@ -92,7 +92,7 @@ existing OnionHEN installation, and adds a large set of features of its own.
 - **Themes** (off by default) — ZhiThemes by Zhi - modified for AniketosHEN: themes for Home, the game hub, Game Library, Settings, Trophies and Media in [ZhiThemes](https://github.com/itsRealZhi/ZhiThemes)' `.ztheme` format, ported into AniketosHEN, with folders, your own tile pictures and a live Home preview editor in Connect from PC & Phone; see [Themes](#themes)
 - **Home screen customization** — video or picture background with effects and PlayStation particles, clock and date, circular or rounded game tiles, custom (also animated GIF/WebP) game icons, custom (also animated GIF/WebP) account avatar, avatar status dot
 - **Payload Manager** - installed payloads, a curated online catalog with icons, categories, search, installs and updates over HTTPS, included payloads (kstuff, ShadowMountPlus) and an Autostart list you rearrange in place; see [docs/payload-center.md](docs/payload-center.md)
-- **HEN Update Manager & Launcher** - checks the AniketosHEN releases on git.etawen.dev for a newer build at boot (on by default, once per version), downloads it with a mandatory SHA-256 and signature check, and the downloaded build starts the next time you load AniketosHEN, whatever loader you use; see [docs/update.md](docs/update.md)
+- **HEN Update Manager & Launcher** - checks the AniketosHEN releases on GitHub for a newer build at boot (on by default, once per version), downloads it with a mandatory SHA-256 and signature check, and the downloaded build starts the next time you load AniketosHEN, whatever loader you use; see [docs/update.md](docs/update.md)
 - **Y2JB Launcher install** - on the same page, **Install Aniketos Hen & Y2JB Launcher** downloads Y2JB's setup payload to `/data/AniketosHEN/launcher/`, checks its size and SHA-256 and runs it once, which installs the launcher that starts AniketosHEN from YouTube; it needs YouTube installed and a firmware from 4.03 to 13.60, and the web page's Console tab shows the same card and an orange **Launcher available** prompt
 - **Connect from PC & Phone** — a web server on the console with its address and a QR code to scan; see [Connect from PC & Phone](#connect-from-pc--phone)
 - **HEN button menu** — the top-bar button now opens a menu: HEN Toolbox, package install from `/data` and USB, payloads, cheats, Internet connection switch, unload; the button also appears on firmware the byte patch has no profile for
@@ -714,7 +714,7 @@ launch and auto-start requests. Plugins are a separate
 category and belong in `/data/AniketosHEN/plugins/`.
 
 The default catalog is
-<https://git.etawen.dev/Alex0/AniketosHEN/raw/branch/main/payloads.json>
+<https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/payloads.json>
 (`payloads.json` and `icons.json` in this repository; it loads without an
 account only while the repository is public). There is no mirror
 fallback and no Install from URL action; installing is done from a catalog
@@ -723,7 +723,7 @@ entry.
 ### HEN updates
 
 **Toolbox > HEN Update Manager** checks the latest release on
-[git.etawen.dev/Alex0/AniketosHEN](https://git.etawen.dev/Alex0/AniketosHEN/releases)
+[github.com/xS3Cx/AniketosHEN](https://github.com/xS3Cx/AniketosHEN/releases)
 for a newer build,
 shows the installed and latest versions. The page opens with two cards: the
 HEN update card shows the installed and latest version, the last check and the
@@ -888,15 +888,15 @@ Nothing is written back into `source/`.
 ### Release
 
 `scripts/release_hen.sh` builds Release and publishes a release on
-[git.etawen.dev/Alex0/AniketosHEN](https://git.etawen.dev/Alex0/AniketosHEN)
+[github.com/xS3Cx/AniketosHEN](https://github.com/xS3Cx/AniketosHEN)
 with `AniketosHEN.elf`, `AniketosHEN.elf.sha256` and `update.json`:
 
 ```shell
-FORGEJO_TOKEN=... ANIKETOSHEN_REPORT_URL=... ./scripts/release_hen.sh 0.05a "Short summary"
+GITHUB_TOKEN=... ANIKETOSHEN_REPORT_URL=... ./scripts/release_hen.sh 0.05a "Short summary"
 ```
 
-It uses the Forgejo API with `curl`. `FORGEJO_TOKEN` needs write access to the
-repository; `ANIKETOSHEN_REPORT_URL` is the crash-report relay built into the
+It uses the GitHub API with `curl`. `GITHUB_TOKEN` needs Contents: read and
+write on the repository; `ANIKETOSHEN_REPORT_URL` is the crash-report relay built into the
 release and is never stored in the repository. The release is tagged at the
 current `HEAD`, so push first. Releases use tag `v<version>` and become the
 latest release, which the Update Manager and the
