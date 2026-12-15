@@ -168,8 +168,8 @@ void download_file(Service *service, std::uint32_t task_id, bool *ok,
   request.url = kLauncherUrl;
   request.timeout_ms = 180000;
   request.max_body_bytes = static_cast<std::size_t>(kLauncherSize);
-  request.host_allow = "git.etawen.dev";
-  request.follow_redirects = false;
+  request.host_allow = "github.com";
+  request.follow_redirects = true;
   request.should_cancel = cancel_thunk;
   request.cancel_user = service;
   request.on_progress = +[](std::size_t bytes, std::size_t, void *user) {

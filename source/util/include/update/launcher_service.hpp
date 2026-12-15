@@ -17,7 +17,7 @@ inline constexpr const char *kLauncherInstalledPath =
     ONION_DIST_DATA_ROOT "/launcher/installed.txt";
 inline constexpr const char *kLauncherVersion = "1.0.7";
 inline constexpr const char *kLauncherUrl =
-    "https://git.etawen.dev/andriushka.exe/aniketos-setup/releases/download/"
+    "https://github.com/Andrew-dll/aniketos-setup/releases/download/"
     "v1.0.7/AniketosSetup.elf";
 inline constexpr const char *kLauncherSha256 =
     "352cf53d0367ff516727510b277bac6db7c94c76b96fc84490cc6ec6fdbf77dd";
