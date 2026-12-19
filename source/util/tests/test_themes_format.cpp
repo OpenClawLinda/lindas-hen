@@ -191,6 +191,10 @@ int test_parse_grammar() {
   /* TOKENS inside the THEME block is not the TOKENS block */
   TEST_ASSERT_TRUE(Parse("var THEME = {\n  themeName: 'var TOKENS',\n};\n", &t, nullptr, &error));
   TEST_ASSERT_EQ_INT(0, int(t.tokens.size()));
+  /* the block ends at the real `};`: not one in a value, an apostrophe in a comment opens nothing */
+  TEST_ASSERT_TRUE(Parse("var THEME = {\n  // Zhi's\n  themeName: 'a};b', /* don't }; */\n  tileSize: 120,\n};\n",
+                         &t, nullptr, &error));
+  TEST_ASSERT_TRUE(t.Num("tileSize") == 120);
   return 0;
 }
 

@@ -50,14 +50,25 @@ struct Block {
   bool found() const { return from != std::string_view::npos; }
 };
 
-/* The first `};` after `open` that is not inside a quoted value. */
+/* The first `};` after `open` that is not inside a quoted value or a comment
+   (an apostrophe in a comment or an escaped quote must not open a value). */
 size_t block_end(std::string_view src, size_t open) {
   char quote = 0;
   for (size_t at = open; at + 1 < src.size(); ++at) {
     const char c = src[at];
     if (quote) {
-      if (c == quote)
+      if (c == '\\')
+        ++at;
+      else if (c == quote)
         quote = 0;
+      continue;
+    }
+    if (c == '/' && (src[at + 1] == '*' || src[at + 1] == '/')) {
+      at = src[at + 1] == '*' ? src.find("*/", at + 2) : src.find('\n', at + 2);
+      if (at == std::string_view::npos)
+        return at;
+      if (src[at] == '*')
+        ++at;
       continue;
     }
     if (c == '\'' || c == '"') {
