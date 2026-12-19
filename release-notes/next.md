@@ -2,6 +2,7 @@
 
 ## Changed
 - HEN Update Manager, Payload Manager, Y2JB Launcher: new releases, the built-in payload catalog and the Aniketos Setup launcher now come from GitHub (github.com/xS3Cx/AniketosHEN and github.com/Andrew-dll/aniketos-setup) instead of git.etawen.dev.
+- HEN Update Manager: coming from 0.04v or older, load this build by hand once; from then on it finds new releases on GitHub by itself.
 
 ## Fixed
 - Memory Debugger: it now only reaches the game that is running; the console's own interface and other system processes can no longer be attached.
