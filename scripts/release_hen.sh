@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO="${GITHUB_REPOSITORY:-xS3Cx/AniketosHEN}"
+REPO="${GITHUB_REPOSITORY:-OpenClawLinda/lindas-hen}"
 API="https://api.github.com/repos/${REPO}"
 UPLOADS="https://uploads.github.com/repos/${REPO}"
 
@@ -11,7 +11,7 @@ usage() {
 Usage: scripts/release_hen.sh <version> [summary|summary-file]
 
 Builds AniketosHEN Release, generates update.json and publishes the release
-(tag v<version>) on github.com/xS3Cx/AniketosHEN through the GitHub API.
+(tag v<version>) on github.com/OpenClawLinda/lindas-hen through the GitHub API.
 GITHUB_TOKEN (a token with Contents: read and write), ANIKETOSHEN_REPORT_URL (the
 crash-report relay baked into the build) and HEN_SIGNING_KEY (path to the
 Ed25519 release key, a PEM kept outside the repository) are required. The release is tagged

@@ -9,7 +9,7 @@ namespace onion::payload_catalog {
 
 inline constexpr std::string_view kBuiltinSourceName = "AniketosHEN Payloads";
 inline constexpr std::string_view kBuiltinSourceUrl =
-    "https://raw.githubusercontent.com/xS3Cx/AniketosHEN/main/payloads.json";
+    "https://raw.githubusercontent.com/OpenClawLinda/lindas-hen/main/payloads.json";
 inline constexpr std::size_t kMaxSources = 8;
 inline constexpr std::size_t kMaxUrlLength = 2048;
 inline constexpr std::size_t kMaxNameLength = 256;

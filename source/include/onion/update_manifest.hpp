@@ -19,7 +19,7 @@ inline constexpr std::string_view kStableChannel = "stable";
 // update.json asset; assets (update.json, the ELF) must be on kUpdateHost.
 inline constexpr std::string_view kUpdateHost = "github.com";
 inline constexpr std::string_view kLatestReleaseUrl =
-    "https://api.github.com/repos/xS3Cx/AniketosHEN/releases/latest";
+    "https://api.github.com/repos/OpenClawLinda/lindas-hen/releases/latest";
 inline constexpr std::string_view kManifestAssetName = "update.json";
 inline constexpr std::size_t kMaxReleaseBytes = 256 * 1024;
 
