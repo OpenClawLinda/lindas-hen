@@ -78,9 +78,11 @@
 
 - [ ] **Step 1:** Prediction: success = kstuff reports running and a known homebrew FSELF launches; failure = kernel panic (console restarts).
 - [ ] **Step 2:** Console lane sends the pinned kstuff-ng `kstuff.elf` once. the owner reports what the screen shows.
-- [ ] **Step 3:** On success, mark 14.22 a *verified firmware* (GLOSSARY) in DECISIONS.md.
+- [ ] **Step 3:** On success, record 14.22 as a *verified firmware* (GLOSSARY) in the PRIVATE lab repo only. A public statement that it works on a real console is a disclosure even with no addresses in it; that, and pushing Task 6's allow-list (which implies it) to this public repo, is the owner's call at release time.
 
 ### Task 6: wire kstuff-ng into the fork with an exact allow-list
+
+> Develop on a LOCAL branch; push to this public repo only on the owner's go (see Task 5 Step 3).
 
 **Files:** Modify `scripts/sync_dependencies.sh:24-31`, `payloads.json` (id `kstuff-lite`), `.gitmodules`, `source/bootstrapper/source/bootstrap_safety.cpp:18-25,90-100`, `source/bootstrapper/source/launch_pipeline.c` (`ONION_KSTUFF_MAX_FIRMWARE`). Test: the fork's existing host tests dir (`bootstrap_safety` test; create `test_kstuff_gate` if none).
 
