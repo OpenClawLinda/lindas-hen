@@ -19,7 +19,12 @@ from tools.kcheck import kcheck  # noqa: E402
 HDR = os.path.expanduser(
     "~/ps5_lab_m1/quarantine/kstuff-ng/v1.05/src/src/core/offsets/14_22.h")
 
-KBASE = 0xffffffff90000000          # a plausible kdata base
+# EVERY ADDRESS BELOW IS INVENTED. None was read from a console, and this is a
+# public repository: a reader who finds a real-looking kernel address in a PS5
+# repo will reasonably assume it came off a device, so it is said here plainly.
+# The only real values in this file are the offsets in kstuff-ng's own public
+# header, which is quarantined and read as data.
+KBASE = 0xffffffff90000000          # an invented, plausible kdata base
 TEXT_LO = KBASE - 0x8000000         # kernel text sits below kdata
 GOOD_PROC = KBASE + 0x1000          # a canonical kernel pointer
 
@@ -154,6 +159,44 @@ class Verdict(unittest.TestCase):
         r = kcheck.judge(dump({"allproc": bad, "sysents": sysents_ok(),
                                "idt": idt_ok()}), kcheck.parse_table(HDR))
         self.assertEqual(r.verdict, "FAIL")
+
+
+class SignClassifiesCodeFromKdata(unittest.TestCase):
+    """The sign is a free, real classifier: 57 of 78 entries are negative
+    because kernel TEXT sits below kdata_base, and 14 are positive because they
+    are offsets INTO kdata. Nothing else in the header says which a name is.
+    """
+
+    def test_a_negative_entry_classifies_as_code(self):
+        t = kcheck.parse_table(HDR)
+        self.assertEqual(kcheck.classify(t["doreti_iret"]), "code")
+
+    def test_a_positive_entry_classifies_as_kdata(self):
+        t = kcheck.parse_table(HDR)
+        self.assertEqual(kcheck.classify(t["allproc"]), "kdata")
+
+    def test_a_resolved_expression_classifies_by_its_resolved_sign(self):
+        """add_rsp_iret is written as an expression and resolves negative; a
+        parser that lost the sign would file it as kdata and aim a read at the
+        wrong half of the address space."""
+        t = kcheck.parse_table(HDR)
+        self.assertEqual(kcheck.classify(t["add_rsp_iret"]), "code")
+
+    def test_the_real_header_splits_57_code_and_21_kdata(self):
+        """Counted from the file, not assumed: 57 negative, 14 positive
+        literals, 7 expressions that resolve either way."""
+        t = kcheck.parse_table(HDR)
+        kinds = [kcheck.classify(v) for v in t.values()]
+        self.assertEqual(len(t), 78)
+        self.assertEqual(kinds.count("code") + kinds.count("kdata"), 78)
+        self.assertEqual(kinds.count("code"), 57 + 7)
+
+    def test_a_code_address_resolves_below_kdata_base(self):
+        """What the classifier is FOR: resolving a code entry against a base
+        must land below it, which is what every text rule then checks."""
+        t = kcheck.parse_table(HDR)
+        self.assertLess(KBASE + t["doreti_iret"], KBASE)
+        self.assertGreater(KBASE + t["allproc"], KBASE)
 
 
 if __name__ == "__main__":

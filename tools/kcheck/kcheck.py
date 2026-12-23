@@ -58,6 +58,19 @@ def parse_table(path):
     return table
 
 
+
+def classify(offset):
+    """"code" or "kdata", from the SIGN alone.
+
+    Kernel text sits BELOW kdata_base, so a code entry is stored negative and a
+    kdata entry positive: 57 of 78 negative, 14 positive, 7 expressions that
+    resolve either way. Nothing else in the header distinguishes them, which is
+    why dropping the sign is not a cosmetic bug - it files a text offset as a
+    kdata one and aims the read at the wrong half of the address space.
+    """
+    return "code" if offset < 0 else "kdata"
+
+
 def judge(dump, table):
     """Report on a dump. REFUSED > FAIL > INCOMPLETE > UNCHECKED > PASS."""
     base = dump.get("kdata_base") or 0
