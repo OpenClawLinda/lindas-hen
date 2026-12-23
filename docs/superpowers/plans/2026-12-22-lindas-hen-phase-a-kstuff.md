@@ -16,6 +16,7 @@
 - Table addressing: every entry is `kdata_base + value` (`src/core/offsets.c:7`).
 - Firmware words: AniketosHEN packs major.minor in the top 16 bits, so 14.22 = `0x14220000`; 13.60 = `0x13600000`.
 - Console rules: the checker payload only READS kernel memory. One console action at a time, prediction written first, sent through the lab's console lane. The kstuff load happens only after every check passes AND with Jay at the console.
+- **Public fork, private data:** this fork is PUBLIC. Anything read from Jay's console (dumps, kernel addresses, slides, checker reports, walks built on the trace) stays in the PRIVATE lab repo (OpenClawLinda/ps5-1422-lab), never in this repo. The fork carries code, tests with synthetic fixtures, and facts from public sources only. Publishing console-derived values is Jay's decision alone.
 - Third-party binaries live in `~/ps5_lab_m1/quarantine/` with PROVENANCE.md and are never committed.
 - GPL-3.0: keep upstream headers, NOTICE.md, credits; add our changes to NOTICE.md.
 
