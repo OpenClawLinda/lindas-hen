@@ -6,7 +6,7 @@
 
 **Architecture:** A tiny read-only payload dumps raw kernel-data words at the table's kdata entries; all judgement happens on the Mac in a tested Python checker. Only if every check passes does one kstuff-ng load run, with Jay present. The fork then swaps kstuff-lite for the pinned kstuff-ng blob and adds an exact-version allow-list to its firmware gate.
 
-**Tech Stack:** PS5 Payload SDK (ps5-payload-dev/sdk, clang cross-toolchain, `kernel_copyout`, `KERNEL_ADDRESS_DATA_BASE`), Python 3 + pytest on the Mac, the fork's CMake build (`macos-debug` preset).
+**Tech Stack:** PS5 Payload SDK (ps5-payload-dev/sdk, clang cross-toolchain, `kernel_copyout`, `KERNEL_ADDRESS_DATA_BASE`), Python 3 + unittest (stdlib) on the Mac, the fork's CMake build (`macos-debug` preset).
 
 **Spec:** `docs/lindas-hen/DECISIONS.md` (with `GLOSSARY.md`).
 
@@ -53,9 +53,9 @@
   - sysents rule: for the first 8 entries, `sy_call` lies inside `[kdata_base - 0x8000000, kdata_base)` (kernel text sits below kdata) and `sy_narg <= 8`; one entry outside → FAIL.
   - idt rule: gate 0..31 type nibble == 0xE and handler inside the same text range.
   - a non-zero but misplaced allproc (points at a sysent-looking region) → FAIL.
-- [ ] **Step 2:** Run `pytest tests/kcheck -v`. Expected: FAIL (module missing).
+- [ ] **Step 2:** Run `python3 -m unittest discover -s tests/kcheck -v`. Expected: FAIL (module missing).
 - [ ] **Step 3:** Implement `parse_table`, `judge` and the rules in `rules_1422.py` (one function per kdata entry; entries with no rule are reported `UNCHECKED`, never PASS).
-- [ ] **Step 4:** `pytest tests/kcheck -v` → PASS. Commit.
+- [ ] **Step 4:** `python3 -m unittest discover -s tests/kcheck -v` → PASS. Commit.
 
 ### Task 3: kdata dumper payload (console side)
 
