@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Prove kstuff-ng v1.05's 14.22 offset table on Jay's live jailbroken 14.22 console, then ship LINDA'S HEN with kstuff (and ShadowMountPlus, which needs it) enabled on exactly 14.22.
+**Goal:** Prove kstuff-ng v1.05's 14.22 offset table on the owner's live jailbroken 14.22 console, then ship LINDA'S HEN with kstuff (and ShadowMountPlus, which needs it) enabled on exactly 14.22.
 
 **Architecture:** A tiny read-only payload dumps raw kernel-data words at the table's kdata entries; all judgement happens on the Mac in a tested Python checker. Only if every check passes does one kstuff-ng load run, with Jay present. The fork then swaps kstuff-lite for the pinned kstuff-ng blob and adds an exact-version allow-list to its firmware gate.
 
@@ -16,7 +16,7 @@
 - Table addressing: every entry is `kdata_base + value` (`src/core/offsets.c:7`).
 - Firmware words: AniketosHEN packs major.minor in the top 16 bits, so 14.22 = `0x14220000`; 13.60 = `0x13600000`.
 - Console rules: the checker payload only READS kernel memory. One console action at a time, prediction written first, sent through the lab's console lane. The kstuff load happens only after every check passes AND with Jay at the console.
-- **Public fork, private data:** this fork is PUBLIC. Anything read from Jay's console (dumps, kernel addresses, slides, checker reports, walks built on the trace) stays in the PRIVATE lab repo (OpenClawLinda/ps5-1422-lab), never in this repo. The fork carries code, tests with synthetic fixtures, and facts from public sources only. Publishing console-derived values is Jay's decision alone.
+- **Public fork, private data:** this fork is PUBLIC. Anything read from the owner's console (dumps, kernel addresses, slides, checker reports, walks built on the trace) stays in the PRIVATE lab repo (OpenClawLinda/ps5-1422-lab), never in this repo. The fork carries code, tests with synthetic fixtures, and facts from public sources only. Publishing console-derived values is the owner's decision alone.
 - Third-party binaries live in `~/ps5_lab_m1/quarantine/` with PROVENANCE.md and are never committed.
 - GPL-3.0: keep upstream headers, NOTICE.md, credits; add our changes to NOTICE.md.
 
@@ -68,7 +68,7 @@
 - [ ] **Step 3:** Build with the SDK. Record the ELF sha256 in the lab authorisation.
 - [ ] **Step 4:** Commit.
 
-### Task 4: run the check on Jay's console (lab console lane)
+### Task 4: run the check on the owner's console (lab console lane)
 
 - [ ] **Step 1:** Lab authorisation file quoting Jay ("q4 yes q5 yes q6 yes"), prediction written: PASS expected on every ruled entry, with what FAIL/INCOMPLETE would mean.
 - [ ] **Step 2:** Console lane sends the dumper ELF once to the loader; the Pi receives the dump.
