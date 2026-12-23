@@ -108,8 +108,21 @@ def main(argv):
         print(r.text())
         return 0 if r.verdict == "PASS" else 1
     if len(argv) >= 3 and argv[1] == "--emit-reads":
-        for name, off in sorted(parse_table(argv[2]).items()):
-            print("KDATA_READ(%s, %s0x%x)" % (name, "-" if off < 0 else "", abs(off)))
+        # KDATA_READ EMITS KDATA ONLY. The first version emitted all 78 entries,
+        # 64 of them negative - kernel TEXT by classify() - each wrapped in a
+        # macro called KDATA_READ. The name said kdata, the value said text, and
+        # nobody reads 78 hex numbers while everybody reads the macro name. The
+        # dumper only reads, so nothing would have failed loudly: 64 pointless
+        # console reads, every one mislabelled.
+        table = parse_table(argv[2])
+        kdata = sorted(n for n, v in table.items() if classify(v) == "kdata")
+        code = sorted(n for n, v in table.items() if classify(v) == "code")
+        print("// %d kdata entries. %d CODE/TEXT entries excluded: a negative"
+              % (len(kdata), len(code)))
+        print("// offset is below kdata_base and is not a kdata read.")
+        print("// Excluded: %s" % ", ".join(code))
+        for name in kdata:
+            print("KDATA_READ(%s, 0x%x)" % (name, table[name]))
         return 0
     sys.stderr.write("usage: kcheck.py judge <dump.json> <table.h>\n"
                      "       kcheck.py --emit-reads <table.h>\n")
