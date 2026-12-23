@@ -22,8 +22,18 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* NO DEFAULT HOST, AND THE REFUSAL LIVES HERE, NOT ONLY IN THE MAKEFILE. This file once read
+ *     #ifndef DUMP_HOST
+ *     #define DUMP_HOST "127.0.0.1"   // build-time define; the address is never in source
+ *     #endif
+ * - a default, carrying a comment asserting the very property it broke. The Makefile refuses
+ * without DUMP_HOST, but a Makefile only constrains builds that go through it: `clang main.c`
+ * silently took the fallback and produced a payload that posts a kernel dump to the console
+ * ITSELF. On the receiving side that looks like a FAILED dump rather than a MISDIRECTED one,
+ * so the natural response is to retry it. A default destination is the address of whoever wrote
+ * the file, and nobody reads it. */
 #ifndef DUMP_HOST
-#define DUMP_HOST "127.0.0.1"          /* build-time define; the Pi's address is never in source */
+#error "DUMP_HOST must be defined at build time: -DDUMP_HOST='\"<addr the console can reach>\"'"
 #endif
 #ifndef DUMP_PORT
 #define DUMP_PORT 9030
@@ -92,8 +102,13 @@ int main(void) {
 
     int all_ok = 1;
     int first = 1;
+    /* allproc's offset is taken FROM THE GENERATED LIST, not retyped here. A second copy of an
+     * offset is a second thing to keep in step, and the one that drifts is always the copy. */
+    int64_t allproc_off = 0;
+    int allproc_found = 0;
 #define KDATA_READ(nm, offset) do { \
         if (!dump_entry(base, #nm, (int64_t)(offset), first)) all_ok = 0; \
+        if (!strcmp(#nm, "allproc")) { allproc_off = (int64_t)(offset); allproc_found = 1; } \
         first = 0; \
     } while (0);
 #include "reads_1422.h"
@@ -103,8 +118,15 @@ int main(void) {
      * point at a proc-shaped object, not merely be non-zero. A pointer that is kernel-shaped and
      * wrong is exactly the case this whole check exists to catch. */
     uint64_t allproc_head[1] = {0};
-    int deep_ok = (kernel_copyout(base + (uint64_t)ALLPROC_OFFSET, allproc_head,
+    /* If allproc is not in the read list the deep read CANNOT be done, and that is a reported
+     * absence, not a silent skip and not a failed read: those are three different things and
+     * only one of them means "the table is wrong". */
+    int deep_ok = allproc_found &&
+                  (kernel_copyout(base + (uint64_t)allproc_off, allproc_head,
                                   sizeof allproc_head) == 0);
+    if (!allproc_found)
+        emit(",\n   {\"name\":\"allproc.first\",\"read_ok\":false,"
+             "\"why\":\"allproc absent from the read list\"}");
     if (deep_ok && allproc_head[0]) {
         uint64_t proc[WORDS];
         memset(proc, 0, sizeof proc);
