@@ -4,7 +4,7 @@
 
 **Goal:** Prove kstuff-ng v1.05's 14.22 offset table on the owner's live jailbroken 14.22 console, then ship LINDA'S HEN with kstuff (and ShadowMountPlus, which needs it) enabled on exactly 14.22.
 
-**Architecture:** A tiny read-only payload dumps raw kernel-data words at the table's kdata entries; all judgement happens on the Mac in a tested Python checker. Only if every check passes does one kstuff-ng load run, with Jay present. The fork then swaps kstuff-lite for the pinned kstuff-ng blob and adds an exact-version allow-list to its firmware gate.
+**Architecture:** A tiny read-only payload dumps raw kernel-data words at the table's kdata entries; all judgement happens on the Mac in a tested Python checker. Only if every check passes does one kstuff-ng load run, with the owner present. The fork then swaps kstuff-lite for the pinned kstuff-ng blob and adds an exact-version allow-list to its firmware gate.
 
 **Tech Stack:** PS5 Payload SDK (ps5-payload-dev/sdk, clang cross-toolchain, `kernel_copyout`, `KERNEL_ADDRESS_DATA_BASE`), Python 3 + unittest (stdlib) on the Mac, the fork's CMake build (`macos-debug` preset).
 
@@ -15,7 +15,7 @@
 - kstuff-ng release v1.05, `kstuff.elf` sha256 `9eaf97eb17fe570ae8d30d553ff4b980252304ee06826070a5c565245e20bdcf`; source commit `544e13614e605324f4614257b9e5a9959c9f79f1`; table `src/core/offsets/14_22.h`.
 - Table addressing: every entry is `kdata_base + value` (`src/core/offsets.c:7`).
 - Firmware words: AniketosHEN packs major.minor in the top 16 bits, so 14.22 = `0x14220000`; 13.60 = `0x13600000`.
-- Console rules: the checker payload only READS kernel memory. One console action at a time, prediction written first, sent through the lab's console lane. The kstuff load happens only after every check passes AND with Jay at the console.
+- Console rules: the checker payload only READS kernel memory. One console action at a time, prediction written first, sent through the lab's console lane. The kstuff load happens only after every check passes AND with the owner at the console.
 - **Public fork, private data:** this fork is PUBLIC. Anything read from the owner's console (dumps, kernel addresses, slides, checker reports, walks built on the trace) stays in the PRIVATE lab repo (OpenClawLinda/ps5-1422-lab), never in this repo. The fork carries code, tests with synthetic fixtures, and facts from public sources only. Publishing console-derived values is the owner's decision alone.
 - Third-party binaries live in `~/ps5_lab_m1/quarantine/` with PROVENANCE.md and are never committed.
 - GPL-3.0: keep upstream headers, NOTICE.md, credits; add our changes to NOTICE.md.
@@ -70,14 +70,14 @@
 
 ### Task 4: run the check on the owner's console (lab console lane)
 
-- [ ] **Step 1:** Lab authorisation file quoting Jay ("q4 yes q5 yes q6 yes"), prediction written: PASS expected on every ruled entry, with what FAIL/INCOMPLETE would mean.
+- [ ] **Step 1:** Lab authorisation file quoting the owner ("q4 yes q5 yes q6 yes"), prediction written: PASS expected on every ruled entry, with what FAIL/INCOMPLETE would mean.
 - [ ] **Step 2:** Console lane sends the dumper ELF once to the loader; the Pi receives the dump.
-- [ ] **Step 3:** `kcheck.py judge dump.json 14_22.h` → report. Jay sees it. Anything but PASS on all ruled entries: stop; phase A falls back to measuring our own table.
+- [ ] **Step 3:** `kcheck.py judge dump.json 14_22.h` → report. the owner sees it. Anything but PASS on all ruled entries: stop; phase A falls back to measuring our own table.
 
-### Task 5: the one kstuff-ng load (Jay present)
+### Task 5: the one kstuff-ng load (the owner present)
 
 - [ ] **Step 1:** Prediction: success = kstuff reports running and a known homebrew FSELF launches; failure = kernel panic (console restarts).
-- [ ] **Step 2:** Console lane sends the pinned kstuff-ng `kstuff.elf` once. Jay reports what the screen shows.
+- [ ] **Step 2:** Console lane sends the pinned kstuff-ng `kstuff.elf` once. the owner reports what the screen shows.
 - [ ] **Step 3:** On success, mark 14.22 a *verified firmware* (GLOSSARY) in DECISIONS.md.
 
 ### Task 6: wire kstuff-ng into the fork with an exact allow-list
@@ -98,4 +98,4 @@
 - [ ] **Step 1: failing test:** grep test asserting no `xS3Cx/AniketosHEN` URL remains in source/ outside NOTICE/credits and comments (strip comments before matching).
 - [ ] **Step 2:** Repoint to `OpenClawLinda/lindas-hen`. Tests PASS. Commit.
 
-(Rebrand, logo and phase B, libhijacker 14.22 for plugins such as mvfg, are separate plans once Jay answers Q7/Q8 and the libhijacker map lands.)
+(Rebrand, logo and phase B, libhijacker 14.22 for plugins such as mvfg, are separate plans once the owner answers Q7/Q8 and the libhijacker map lands.)

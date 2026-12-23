@@ -12,9 +12,9 @@ Decided with the owner on 2026-12-22.
    SHA-256 c2ee7796...b17d). That table is not release-claimed and not tested. Measuring our own table is the
    fallback, used only if theirs fails our checks.
 3. **Verification before any kernel write:** read-only checks on the owner's live jailbroken 14.22 console of every
-   table entry that can be checked by reading (kernel data). Every checked entry must pass, and Jay sees the
+   table entry that can be checked by reading (kernel data). Every checked entry must pass, and the owner sees the
    results before anything loads.
-4. **Final load risk accepted:** one kstuff-ng test load, with Jay at the console. A wrong code-side entry can
+4. **Final load risk accepted:** one kstuff-ng test load, with the owner at the console. A wrong code-side entry can
    panic the kernel (crash and restart, ending the jailbreak session). Patches are RAM-only.
 5. **Public fork** at github.com/OpenClawLinda/lindas-hen (the owner's choice). AniketosHEN/OnionHEN credits,
    NOTICE.md, per-file headers and THIRD_PARTY_LICENSES stay. AniketosHEN's GPLv3 7(e) term requires our own
@@ -26,5 +26,5 @@ Decided with the owner on 2026-12-22.
    verified list. Today that list is exactly 14.22. Never a "<= 14.22" range that would admit unverified
    14.00-14.21.
 
-Open: logo (design from the OpenClawLinda launcher style, Jay approves) and rebrand depth (visible rebrand,
+Open: logo (design from the OpenClawLinda launcher style, the owner approves) and rebrand depth (visible rebrand,
 keep the onion_* internals).
